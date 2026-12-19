@@ -1,0 +1,5 @@
+# Never commit local API keys, caches, or Windows build outputs
+data/
+bin/
+WarmyServer.exe
+*.exe

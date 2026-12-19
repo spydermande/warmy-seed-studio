@@ -1,0 +1,9 @@
+# Only deploy frontend (public/), serverless API (api/), and Vercel config
+data/
+bin/
+server/
+tests/
+WarmyServer.exe
+*.exe
+*.ps1
+*.bat
