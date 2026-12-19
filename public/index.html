@@ -1417,6 +1417,396 @@ function renderAll() {
   }
 }
 
+function isVercelMode() {
+  return !!(state.config && state.config.runtime === 'vercel-serverless');
+}
+
+function makeClientZip(files) {
+  const te = new TextEncoder(), out = [], cen = [];
+  let off = 0;
+  const tbl = [];
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; tbl[n] = c >>> 0; }
+  const crc32 = u => { let r = -1; for (let i = 0; i < u.length; i++) r = (r >>> 8) ^ tbl[(r ^ u[i]) & 255]; return (r ^ -1) >>> 0; };
+  const u16 = n => [n & 255, (n >> 8) & 255], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+  files.forEach(f => {
+    const nm = te.encode(f.name), c = crc32(f.data), sz = f.data.length, common = [...u32(c), ...u32(sz), ...u32(sz), ...u16(nm.length)];
+    out.push(new Uint8Array([0x50, 0x4b, 3, 4, 20, 0, 0, 8, 0, 0, 0, 0, 0x21, 0, ...common, 0, 0]), nm, f.data);
+    cen.push(new Uint8Array([0x50, 0x4b, 1, 2, 20, 0, 20, 0, 0, 8, 0, 0, 0, 0, 0x21, 0, ...common, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...u32(off)]), nm);
+    off += 30 + nm.length + sz;
+  });
+  const cs = cen.reduce((n, p) => n + p.length, 0);
+  const end = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), 0, 0]);
+  const total = out.reduce((n, p) => n + p.length, 0) + cs + end.length;
+  const res = new Uint8Array(total);
+  let pos = 0;
+  [...out, ...cen, end].forEach(p => { res.set(p, pos); pos += p.length; });
+  return new Blob([res], { type: 'application/zip' });
+}
+
+function csvCellClient(v) {
+  const s = String(v == null ? '' : v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function rebuildClientOverview(lists) {
+  const byDom = new Map();
+  let totalSenders = 0, totalSlots = 0, fullSlots = 0, openSlots = 0, preAddedLists = 0, syncedCount = 0;
+  const listPayloads = lists.map(l => {
+    const senders = Array.isArray(l.senders) ? l.senders : [];
+    const used = l.sendersLoaded ? senders.length : (l.addedSendersAmount != null ? l.addedSendersAmount : senders.length);
+    if (l.sendersLoaded) syncedCount++;
+    if (used > 0) preAddedLists++;
+    totalSenders += senders.length;
+    const cap = l.capacity != null ? l.capacity : 1;
+    if (l.capacity != null || lists.length > 10) {
+      totalSlots += cap;
+      if (used >= cap) fullSlots += cap;
+      else openSlots += Math.max(0, cap - used);
+    }
+    const domSet = new Set();
+    senders.forEach(s => {
+      domSet.add(s.domain);
+      if (!byDom.has(s.domain)) byDom.set(s.domain, []);
+      byDom.get(s.domain).push({
+        id: s.id, email: s.email, listId: l.id, listName: l.name,
+        provider: l.provider, tier: l.tier, device: l.device,
+        seedsAmount: l.seedsAmount, updatedAt: l.updatedAt
+      });
+    });
+    return {
+      ...l, senders, connectedCount: used, connectedDomains: domSet.size,
+      slotsLeft: l.capacity != null ? Math.max(0, l.capacity - used) : null
+    };
+  });
+  const domains = [...byDom.entries()]
+    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+    .map(([domain, senders]) => {
+      const perListCounts = {}, listNames = new Set(), uniqEmails = new Set();
+      senders.forEach(x => { perListCounts[x.listId] = (perListCounts[x.listId] || 0) + 1; if (x.listName) listNames.add(x.listName); uniqEmails.add(x.email); });
+      return { domain, totalSenders: senders.length, uniqueSenders: uniqEmails.size, perListCounts, listNames: [...listNames], senders };
+    });
+  return {
+    lists: listPayloads, domains,
+    summary: {
+      totalLists: lists.length, syncedCount, preAddedLists, totalDomains: domains.length,
+      totalSenders, totalSlots, fullSlots, openSlots,
+      gmailPremiumLists: lists.filter(l => l.isGmailPremium).map(l => l.id)
+    }
+  };
+}
+
+const _vRpmLog = [];
+async function vercelPaceRequests(needCount, job) {
+  const limit = Math.max(10, (state.config && state.config.rpmLimit) || 58);
+  while (!state.vercelCancel) {
+    const now = Date.now();
+    while (_vRpmLog.length && now - _vRpmLog[0] >= 60500) _vRpmLog.shift();
+    const free = Math.max(0, limit - _vRpmLog.length);
+    state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 0 };
+    if (free >= Math.min(needCount, 10) || free >= needCount) {
+      job.paused = false; job.nextWaveSec = 0;
+      const take = Math.min(needCount, free);
+      for (let i = 0; i < take; i++) _vRpmLog.push(now);
+      return take;
+    }
+    const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 1;
+    job.paused = true; job.nextWaveSec = waitSec;
+    job.phase = `Paused (${limit} req/min wave limit) — next queue in ${waitSec}s`;
+    scheduleRender();
+    await sleep(500);
+  }
+  throw new Error('Stopped by user.');
+}
+
+async function vercelSyncSplits(splitIds, forceFull) {
+  state.vercelCancel = false;
+  const t0 = Date.now();
+  const job = { id: 'vercel-sync', type: 'sync', title: 'Syncing Warmy Splits', status: 'running', total: 1, completed: 0, failed: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Loading split index…' };
+  state.activeJob = job; scheduleRender();
+  const prevMap = new Map((state.overview.lists || []).map(l => [String(l.id), l]));
+  const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
+  job.apiReqs++;
+  const lists = (idxOv.lists || []).map(l => ({ ...l }));
+  const targetSet = splitIds && splitIds.length ? new Set(splitIds.map(String)) : null;
+  const dirtyIds = [];
+  lists.forEach(l => {
+    const prev = prevMap.get(l.id);
+    if (!forceFull && l.addedSendersAmount === 0) { l.senders = []; l.sendersLoaded = true; return; }
+    if (!forceFull && prev && prev.sendersLoaded && l.updatedAt && prev.updatedAt === l.updatedAt && (l.addedSendersAmount == null || l.addedSendersAmount === (prev.senders || []).length)) {
+      l.senders = prev.senders || []; l.sendersLoaded = true; return;
+    }
+    if (targetSet && !targetSet.has(l.id)) {
+      if (prev && prev.sendersLoaded) { l.senders = prev.senders || []; l.sendersLoaded = true; }
+      return;
+    }
+    dirtyIds.push(l.id);
+  });
+  state.overview = rebuildClientOverview(lists);
+  state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
+
+  job.total = Math.max(1, dirtyIds.length);
+  for (let i = 0; i < dirtyIds.length; ) {
+    const batchMax = await vercelPaceRequests(Math.min(25, dirtyIds.length - i), job);
+    const chunk = dirtyIds.slice(i, i + batchMax);
+    job.phase = `Syncing ${i + chunk.length} / ${dirtyIds.length} splits…`;
+    const chunkOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { splitIds: chunk, forceFull: true } });
+    job.apiReqs += chunk.length + 1;
+    const retMap = new Map((chunkOv.lists || []).map(l => [String(l.id), l]));
+    lists.forEach(l => { const u = retMap.get(l.id); if (u && u.sendersLoaded) { l.senders = u.senders; l.sendersLoaded = true; l.error = u.error; } });
+    i += chunk.length;
+    job.completed = i;
+    const sec = Math.max(1, (Date.now() - t0) / 1000);
+    job.etaSec = i > 0 ? Math.ceil(((dirtyIds.length - i) * sec) / i) : 0;
+    state.overview = rebuildClientOverview(lists);
+    state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
+  }
+  job.status = 'done'; job.completed = job.total;
+  return { status: 'done', elapsedMs: Date.now() - t0, overview: state.overview };
+}
+
+async function vercelAddDomains(payload) {
+  state.vercelCancel = false;
+  const t0 = Date.now();
+  const job = { id: 'vercel-add', type: 'add', title: 'Adding Domains to Warmy', status: 'running', total: 1, completed: 0, failed: 0, added: 0, skipped: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Preparing Warmy splits…' };
+  state.activeJob = job; scheduleRender();
+  const parsed = parseDomainsSeq(payload.domainText || '', 'info');
+  if (!parsed.length) throw new Error('No valid domains provided.');
+  let lists = (state.overview.lists || []).map(l => ({ ...l, senders: [...(l.senders || [])] }));
+  let tasks = [];
+  if (payload.autoAssignOpen) {
+    const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
+    job.apiReqs++;
+    lists = (idxOv.lists || []).map(l => {
+      const prev = lists.find(x => x.id === l.id);
+      return { ...l, senders: prev ? prev.senders : [], sendersLoaded: l.addedSendersAmount === 0 ? true : !!(prev && prev.sendersLoaded) };
+    });
+    const fProv = (payload.provider || '').toLowerCase(), fTier = (payload.tier || '').toLowerCase(), fDev = (payload.device || '').toLowerCase();
+    const open = lists.slice().sort((a, b) => (+b.id || 0) - (+a.id || 0)).filter(l => {
+      if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
+      const used = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
+      if (used >= (l.capacity || 1)) return false;
+      if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return false;
+      if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return false;
+      if (fDev && (l.device || '').toLowerCase() !== fDev) return false;
+      return true;
+    });
+    const q = [...parsed];
+    for (const l of open) {
+      if (!q.length) break;
+      const free = Math.max(0, (l.capacity || 1) - (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length));
+      for (let k = 0; k < free && q.length; k++) {
+        const e = q.shift();
+        tasks.push({ splitId: l.id, sender: e.sender, domain: e.domain, key: `${e.domain}#${tasks.length + 1}` });
+      }
+    }
+    if (!tasks.length) throw new Error('No open split slots available matching the selected filters.');
+  } else {
+    const splitIds = payload.splitIds || [];
+    if (!splitIds.length) throw new Error('Select at least one seed list.');
+    if (splitIds.length === 1) {
+      const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: Object.assign({}, payload, { cachedLists: buildClientSplitCache() }) });
+      if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); scheduleRender(); }
+      return { status: 'done', result: res, elapsedMs: Date.now() - t0, overview: state.overview };
+    }
+    splitIds.forEach(lid => parsed.forEach((e, idx) => tasks.push({ splitId: lid, sender: e.sender, domain: e.domain, key: `${lid}::${e.domain}#${idx + 1}` })));
+  }
+
+  job.total = tasks.length;
+  const allResults = [];
+  let added = 0, skipped = 0, failed = 0;
+  for (let i = 0; i < tasks.length; ) {
+    const maxBatch = await vercelPaceRequests(Math.min(25, tasks.length - i), job);
+    const chunk = tasks.slice(i, i + maxBatch);
+    job.phase = `Adding ${i + chunk.length} / ${tasks.length} senders…`;
+    const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, cachedLists: lists } });
+    job.apiReqs += chunk.length;
+    added += res.added || 0; skipped += res.skipped || 0; failed += res.failed || 0;
+    if (Array.isArray(res.results)) allResults.push(...res.results);
+    if (res.overview && res.overview.lists) lists = res.overview.lists;
+    i += chunk.length;
+    job.completed = i; job.added = added; job.skipped = skipped; job.failed = failed;
+    const sec = Math.max(1, (Date.now() - t0) / 1000);
+    job.etaSec = i > 0 ? Math.ceil(((tasks.length - i) * sec) / i) : 0;
+    state.overview = rebuildClientOverview(lists);
+    state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
+  }
+  return { status: 'done', elapsedMs: Date.now() - t0, result: { added, skipped, failed, results: allResults }, overview: state.overview };
+}
+
+async function vercelRemoveSenders(payload) {
+  state.vercelCancel = false;
+  const t0 = Date.now();
+  const job = { id: 'vercel-rem', type: 'remove', title: 'Deleting Senders from Warmy', status: 'running', total: 1, completed: 0, failed: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Removing senders…' };
+  state.activeJob = job; scheduleRender();
+  const items = Array.isArray(payload.items) && payload.items.length ? payload.items : [];
+  let targets = items;
+  if (!targets.length && Array.isArray(payload.domains) && payload.domains.length) {
+    const domSet = new Set(payload.domains.map(d => d.toLowerCase()));
+    targets = [];
+    (state.overview.lists || []).forEach(l => (l.senders || []).filter(s => domSet.has(s.domain)).forEach(s => targets.push({ listId: l.id, id: s.id, email: s.email })));
+  }
+  if (!targets.length) {
+    const res = await apiJson('/api/warmy/domains/remove', { method: 'POST', body: Object.assign({}, payload, { cachedLists: buildClientSplitCache() }) });
+    if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); scheduleRender(); }
+    return { status: 'done', result: res, elapsedMs: Date.now() - t0 };
+  }
+  const byLid = new Map();
+  targets.forEach(t => { if (!byLid.has(t.listId)) byLid.set(t.listId, []); byLid.get(t.listId).push(t); });
+  const lids = [...byLid.keys()];
+  job.total = targets.length;
+  let removed = 0, failed = 0;
+  let lists = (state.overview.lists || []).map(l => ({ ...l, senders: [...(l.senders || [])] }));
+  for (let i = 0; i < lids.length; ) {
+    const maxBatch = await vercelPaceRequests(Math.min(25, lids.length - i), job);
+    const chunkLids = lids.slice(i, i + maxBatch);
+    const chunkItems = chunkLids.flatMap(lid => byLid.get(lid));
+    const res = await apiJson('/api/warmy/domains/remove', { method: 'POST', body: { items: chunkItems, cachedLists: lists } });
+    job.apiReqs += chunkLids.length;
+    removed += res.removed || 0; failed += res.failed || 0;
+    if (res.overview && res.overview.lists) lists = res.overview.lists;
+    i += chunkLids.length;
+    job.completed += chunkItems.length;
+    state.overview = rebuildClientOverview(lists);
+    state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
+  }
+  return { status: 'done', elapsedMs: Date.now() - t0, result: { removed, failed }, overview: state.overview };
+}
+
+async function vercelDownloadSeeds(splitIds, domains, format, forceRefresh) {
+  state.vercelCancel = false;
+  startTimer();
+  let ok = false;
+  const t0 = Date.now();
+  const job = { id: 'vercel-dl', type: 'download', title: 'Bulk Seed Download', status: 'running', total: 1, completed: 0, failed: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Preparing downloads…' };
+  state.activeJob = job; scheduleRender();
+  try {
+    const cachedLists = buildClientSplitCache();
+    const listMap = new Map(cachedLists.map(l => [String(l.id), l]));
+    const rawTargets = splitIds.length ? [...new Set(splitIds.map(String))] : cachedLists.map(l => String(l.id));
+    const targetIds = rawTargets.sort((a, b) => (+b || 0) - (+a || 0));
+    if (!targetIds.length) throw new Error('No seed lists found. Click Sync Now first.');
+    let seedStore = {};
+    try { seedStore = JSON.parse(localStorage.getItem('w_seed_cache_v1') || '{}') || {}; } catch (e) {}
+    const receiversByList = {};
+    const needIds = [];
+    targetIds.forEach(lid => {
+      const l = listMap.get(lid), sc = seedStore[lid];
+      if (!forceRefresh && l && sc && Array.isArray(sc.recs) && sc.recs.length && l.updatedAt && sc.updatedAt === l.updatedAt && (l.seedsAmount == null || l.seedsAmount === sc.recs.length)) {
+        receiversByList[lid] = sc.recs;
+      } else {
+        needIds.push(lid);
+      }
+    });
+    job.total = targetIds.length;
+    job.completed = targetIds.length - needIds.length;
+    const failedErrors = [];
+    for (let i = 0; i < needIds.length; ) {
+      const maxBatch = await vercelPaceRequests(Math.min(20, needIds.length - i), job);
+      const chunk = needIds.slice(i, i + maxBatch);
+      job.phase = `Downloading seeds ${job.completed + chunk.length} / ${targetIds.length}…`;
+      const res = await apiJson('/api/warmy/seeds/download', {
+        method: 'POST',
+        body: { splitIds: chunk, domains, format: 'json_chunks', cachedLists: chunk.map(id => listMap.get(id)).filter(Boolean) }
+      });
+      job.apiReqs += chunk.length;
+      const got = res.receiversByList || {};
+      Object.keys(got).forEach(lid => {
+        receiversByList[lid] = got[lid];
+        const l = listMap.get(lid);
+        if (l && got[lid].length) seedStore[lid] = { updatedAt: l.updatedAt || '', recs: got[lid] };
+      });
+      if (Array.isArray(res.failedErrors)) failedErrors.push(...res.failedErrors);
+      job.failed += res.failedCount || 0;
+      i += chunk.length;
+      job.completed = Math.min(targetIds.length, (targetIds.length - needIds.length) + i);
+      const sec = Math.max(1, (Date.now() - t0) / 1000);
+      job.etaSec = i > 0 ? Math.ceil(((needIds.length - i) * sec) / i) : 0;
+      scheduleRender();
+    }
+    try {
+      const keys = Object.keys(seedStore);
+      if (keys.length > 200) keys.slice(0, keys.length - 200).forEach(k => delete seedStore[k]);
+      localStorage.setItem('w_seed_cache_v1', JSON.stringify(seedStore));
+    } catch (e) {}
+
+    const domFilter = domains.length ? new Set(domains.map(d => d.toLowerCase())) : null;
+    const fmt = (format || 'zip').toLowerCase();
+    const te = new TextEncoder();
+    if (fmt === 'zip') {
+      const files = [], usedNames = new Set(), domCopySeq = new Map();
+      let fileSeq = 0;
+      targetIds.forEach(lid => {
+        const recs = receiversByList[lid];
+        if (!recs) return;
+        const l = listMap.get(lid) || { name: 'List ' + lid, senders: [] };
+        const senders = domFilter ? (l.senders || []).filter(s => domFilter.has(s.domain)) : (l.senders || []);
+        const lines = ['email,from_name'];
+        recs.forEach(r => lines.push([r.email, r.from_name].map(csvCellClient).join(',')));
+        const bytes = te.encode(lines.join('\r\n') + '\r\n');
+        if (!senders.length) {
+          if (domFilter) return;
+          fileSeq++;
+          const fn = `Seed ${String(fileSeq).padStart(2, '0')}_split-${lid}.csv`;
+          if (!usedNames.has(fn)) { usedNames.add(fn); files.push({ name: fn, data: bytes }); }
+          return;
+        }
+        senders.forEach(s => {
+          fileSeq++;
+          const n = (domCopySeq.get(s.domain) || 0) + 1;
+          domCopySeq.set(s.domain, n);
+          const slug = String(s.domain || '').split('.')[0] || lid;
+          let fn = `Seed ${String(fileSeq).padStart(2, '0')}_${slug} (${n}).csv`;
+          if (usedNames.has(fn)) { fn = `Seed ${String(fileSeq).padStart(2, '0')}_${slug} (${lid}).csv`; }
+          usedNames.add(fn);
+          files.push({ name: fn, data: bytes });
+        });
+      });
+      if (!files.length) throw new Error(failedErrors[0] || 'No seed data returned from Warmy.');
+      const today = new Date().toISOString().slice(0, 10);
+      saveDownloadBlob(makeClientZip(files), `Warmy-Seeds-${today}.zip`, '');
+      ok = true;
+      if (failedErrors.length) alert(`Downloaded ${files.length} file(s).\n${failedErrors.length} split(s) failed and were skipped:\n${failedErrors.slice(0, 3).join('\n')}`);
+      return;
+    }
+    const lines = [];
+    if (fmt === 'seed_csv') {
+      lines.push('email,from_name');
+      targetIds.forEach(lid => (receiversByList[lid] || []).forEach(r => lines.push([r.email, r.from_name].map(csvCellClient).join(','))));
+      saveDownloadBlob(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }), 'warmy-seeds.csv', '');
+    } else if (fmt === 'one_to_one') {
+      lines.push('domain,sender,seed list,seed,from_name');
+      targetIds.forEach(lid => {
+        const l = listMap.get(lid) || { name: 'List ' + lid, senders: [] };
+        const senders = domFilter ? (l.senders || []).filter(s => domFilter.has(s.domain)) : (l.senders || []);
+        const seeds = receiversByList[lid] || [];
+        if (!seeds.length) return;
+        senders.forEach((s, idx) => { const r = seeds[idx % seeds.length]; lines.push([s.domain, s.email, l.name, r.email, r.from_name].map(csvCellClient).join(',')); });
+      });
+      saveDownloadBlob(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }), 'warmy-1to1-domains-seeds.csv', '');
+    } else {
+      lines.push(fmt === 'unique_csv' ? 'seed,seed list,connected domains,from_name' : 'domain,sender,seed list,seed,from_name');
+      targetIds.forEach(lid => {
+        const l = listMap.get(lid) || { name: 'List ' + lid, senders: [] };
+        const senders = domFilter ? (l.senders || []).filter(s => domFilter.has(s.domain)) : (l.senders || []);
+        const seeds = receiversByList[lid] || [];
+        if (fmt === 'unique_csv') {
+          const dc = new Set(senders.map(s => s.domain)).size;
+          seeds.forEach(r => lines.push([r.email, l.name, dc, r.from_name].map(csvCellClient).join(',')));
+        } else {
+          senders.forEach(s => seeds.forEach(r => lines.push([s.domain, s.email, l.name, r.email, r.from_name].map(csvCellClient).join(','))));
+        }
+      });
+      saveDownloadBlob(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }), fmt === 'unique_csv' ? 'warmy-unique-seeds.csv' : 'warmy-seeds-with-domains.csv', '');
+    }
+    ok = true;
+  } catch (e) {
+    alert('Download failed: ' + e.message);
+  } finally {
+    stopTimer(ok);
+    setTimeout(() => { state.activeJob = null; scheduleRender(); }, 400);
+  }
+}
+
 async function runTrackedJob(startPath, payload) {
   if (!state.config.hasKey && !clientAuthHeaders()['X-Warmy-Key']) {
     openApiModal();
@@ -1425,6 +1815,15 @@ async function runTrackedJob(startPath, payload) {
   startTimer();
   let ok = false;
   try {
+    if (isVercelMode()) {
+      let res;
+      if (startPath.endsWith('/sync')) res = await vercelSyncSplits(payload && payload.splitIds, !!(payload && payload.forceFull));
+      else if (startPath.endsWith('/add')) res = await vercelAddDomains(payload || {});
+      else if (startPath.endsWith('/remove')) res = await vercelRemoveSenders(payload || {});
+      else throw new Error('Unsupported serverless job: ' + startPath);
+      ok = true;
+      return res;
+    }
     let startRes;
     try {
       startRes = await apiJson(startPath, { method: 'POST', body: payload });
@@ -1460,6 +1859,14 @@ async function runTrackedJob(startPath, payload) {
       throw firstErr;
     }
     if (!startRes.jobId) {
+      if (startRes.overview) {
+        state.overview = startRes.overview;
+        state.lastFetchedAt = Date.now();
+        saveOverviewCache(startRes.overview);
+      }
+      if (startRes.rateLimit) state.rateLimit = startRes.rateLimit;
+      if (startRes.history) state.history = startRes.history;
+      scheduleRender();
       ok = true;
       return startRes;
     }
@@ -1560,6 +1967,10 @@ async function downloadSeeds(splitIds, domains, format) {
   const ids = splitIds || [];
   const doms = domains || [];
   const fmt = format || 'zip';
+  const forceRefresh = $('bdUseCacheChk') ? !$('bdUseCacheChk').checked : false;
+  if (isVercelMode() && ids.length !== 1) {
+    return vercelDownloadSeeds(ids, doms, fmt, forceRefresh);
+  }
   if (ids.length === 1) {
     return directDownloadSeeds(ids, doms, fmt);
   }
@@ -1627,7 +2038,10 @@ window.addEventListener('popstate', () => {
 $('tbRefreshBtn').onclick = $('slSyncBtn').onclick = $('bdSyncBtn').onclick = () => syncSplits([]);
 $('liveGoRunningBtn').onclick = () => navigate('running-apps');
 $('liveStopBtn').onclick = $('slStopBtn').onclick = $('raStopBtn').onclick = async () => {
-  if (state.activeJob) await apiJson('/api/jobs/cancel/' + state.activeJob.id, { method: 'POST' }).catch(() => {});
+  state.vercelCancel = true;
+  if (state.activeJob && !String(state.activeJob.id).startsWith('vercel-')) {
+    await apiJson('/api/jobs/cancel/' + state.activeJob.id, { method: 'POST' }).catch(() => {});
+  }
 };
 
 $('openApiModalBtn').onclick = $('cfgApiDashBtn').onclick = openApiModal;
