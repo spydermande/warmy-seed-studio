@@ -8,9 +8,9 @@ const DEFAULTS = {
   uid: '',
   senderTpl: 'info@{domain}',
   batchSize: 150,
-  concurrency: 10,
+  concurrency: 6,
   minDelayMs: 15,
-  rpmLimit: 58,
+  rpmLimit: 50,
   addMethod: 'PUT',
   addPath: '/api/v2/users_splits/{splitId}',
   addBody: '{"users_split":{"users_splits_senders_attributes":{items}}}',
@@ -88,11 +88,15 @@ async function warmyRequest(cfg, method, path, body, logs) {
     const isText = !isZipBytes(buf) && (!ct || /json|text|csv|xml|octet-stream/i.test(ct));
     const text = isText ? new TextDecoder().decode(buf) : '';
     logs.push(`${method} ${path} -> HTTP ${res.status} ${text ? text.slice(0, 400) : `[${buf.length} bytes]`}`);
-    if (res.status === 429 && attempt < 3) {
+    if (res.status === 429) {
       let wait = +res.headers.get('retry-after');
       if (!wait && text) { try { wait = +JSON.parse(text).retry_after; } catch {} }
-      await sleep((wait || 60) * 1000);
-      continue;
+      const waitSec = wait || 60;
+      if (waitSec <= 10 && attempt < 2) {
+        await sleep(waitSec * 1000);
+        continue;
+      }
+      throw new Error(`HTTP 429: Warmy rate limit hit (wait ${waitSec}s)`);
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(text || ct).slice(0, 180)}`);
     return { status: res.status, buf, text, ct };
@@ -475,7 +479,7 @@ export default async function handler(req, res) {
           baseLists = parseLists(idxResp.text);
           const filtered = baseLists
             .filter(l => (!l.expiredAt || Date.parse(l.expiredAt) > Date.now()) && matchesSplitFilter(l, body.provider, body.tier, body.device))
-            .sort((a, b) => (+b.id || 0) - (+a.id || 0));
+            .sort((a, b) => (+a.id || 0) - (+b.id || 0));
           const q = [...entries];
           const chosenIds = [];
           for (const l of filtered) {
@@ -626,7 +630,7 @@ export default async function handler(req, res) {
       })) } : await getOverview(cfg, [], logs);
       const listMap = new Map(ov.lists.map(l => [l.id, l]));
       const rawTargets = (body.splitIds || []).length ? [...new Set(body.splitIds.map(String))] : ov.lists.map(l => l.id);
-      const targetIds = rawTargets.sort((a, b) => (+b || 0) - (+a || 0));
+      const targetIds = rawTargets.sort((a, b) => (+a || 0) - (+b || 0));
       const domFilter = (body.domains || []).length ? new Set(body.domains.map(d => d.toLowerCase())) : null;
       const exclude = new Set(ov.lists.flatMap(l => (l.senders || []).map(s => String(s.email || '').toLowerCase())));
       const parseReceiversPayload = text => {
