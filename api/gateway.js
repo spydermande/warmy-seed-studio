@@ -196,41 +196,123 @@ async function fetchSenders(cfg, lid, logs) {
   return f.items;
 }
 
-async function getOverview(cfg, extraIds, logs) {
-  const r = await warmyRequest(cfg, 'GET', '/api/v2/users_splits', null, logs);
-  const lists = parseLists(r.text);
+async function getOverview(cfg, extraIds, logs, opts = {}) {
+  const indexOnly = !!opts.indexOnly;
+  const forceFull = !!opts.forceFull;
+  const targetSet = Array.isArray(opts.splitIds) && opts.splitIds.length ? new Set(opts.splitIds.map(String)) : null;
+  const cacheMap = new Map(
+    (Array.isArray(opts.cachedLists) ? opts.cachedLists : []).map(l => [String(l.id), l])
+  );
+
+  let lists;
+  if (Array.isArray(opts.baseLists) && opts.baseLists.length) {
+    lists = opts.baseLists.map(l => ({ ...l, senders: Array.isArray(l.senders) ? [...l.senders] : [] }));
+  } else {
+    const r = await warmyRequest(cfg, 'GET', '/api/v2/users_splits', null, logs);
+    lists = parseLists(r.text);
+  }
   (extraIds || []).forEach(id => {
     const c = String(id || '').trim();
-    if (c && !lists.some(l => l.id === c)) lists.push({ id: c, name: 'List ' + c, provider: '', tier: '', isGmailPremium: false, seedsAmount: null, capacity: null, senders: [], error: null });
+    if (c && !lists.some(l => l.id === c)) lists.push({ id: c, name: 'List ' + c, provider: '', tier: '', device: 'desktop', updatedAt: '', expiredAt: '', addedSendersAmount: null, isGmailPremium: false, seedsAmount: null, capacity: null, senders: [], sendersLoaded: false, error: null });
   });
-  await mapPool(lists, cfg.concurrency, async l => {
-    if (l.addedSendersAmount === 0) { l.senders = []; l.sendersLoaded = true; return; }
-    try { l.senders = await fetchSenders(cfg, l.id, logs); l.sendersLoaded = true; } catch (e) { l.error = e.message; }
-  });
+
+  if (!indexOnly) {
+    const toFetch = [];
+    lists.forEach(l => {
+      if (l.sendersLoaded) return;
+      const prev = cacheMap.get(l.id);
+      if (!forceFull && l.addedSendersAmount === 0) {
+        l.senders = [];
+        l.sendersLoaded = true;
+        return;
+      }
+      if (!forceFull && prev && prev.sendersLoaded && l.updatedAt && prev.updatedAt === l.updatedAt &&
+          (l.addedSendersAmount == null || l.addedSendersAmount === (prev.senders || []).length)) {
+        l.senders = [...(prev.senders || [])];
+        l.sendersLoaded = true;
+        return;
+      }
+      if (targetSet && !targetSet.has(l.id)) {
+        if (prev && prev.sendersLoaded) {
+          l.senders = [...(prev.senders || [])];
+          l.sendersLoaded = true;
+        }
+        return;
+      }
+      toFetch.push(l);
+    });
+    await mapPool(toFetch, cfg.concurrency, async l => {
+      try { l.senders = await fetchSenders(cfg, l.id, logs); l.sendersLoaded = true; } catch (e) { l.error = e.message; }
+    });
+  }
+  return buildOverviewPayload(lists, logs, cfg);
+}
+
+function buildOverviewPayload(lists, logs, cfg) {
   const byDom = new Map();
-  let totalSenders = 0;
+  let totalSenders = 0, totalSlots = 0, fullSlots = 0, openSlots = 0, preAddedLists = 0, syncedCount = 0;
   const listPayloads = lists.map(l => {
-    totalSenders += l.senders.length;
-    l.senders.forEach(s => {
+    const senders = Array.isArray(l.senders) ? l.senders : [];
+    const used = l.sendersLoaded ? senders.length : (l.addedSendersAmount != null ? l.addedSendersAmount : senders.length);
+    if (l.sendersLoaded) syncedCount++;
+    if (used > 0) preAddedLists++;
+    totalSenders += senders.length;
+    const cap = l.capacity != null ? l.capacity : 1;
+    if (l.capacity != null || lists.length > 10) {
+      totalSlots += cap;
+      if (used >= cap) fullSlots += cap;
+      else openSlots += Math.max(0, cap - used);
+    }
+    const domSet = new Set();
+    senders.forEach(s => {
+      domSet.add(s.domain);
       if (!byDom.has(s.domain)) byDom.set(s.domain, []);
-      byDom.get(s.domain).push({ id: s.id, email: s.email, listId: l.id, listName: l.name });
+      byDom.get(s.domain).push({
+        id: s.id, email: s.email, listId: l.id, listName: l.name,
+        provider: l.provider, tier: l.tier, device: l.device,
+        seedsAmount: l.seedsAmount, updatedAt: l.updatedAt
+      });
     });
     return {
       ...l,
-      connectedCount: l.senders.length,
-      slotsLeft: l.capacity != null ? Math.max(0, l.capacity - l.senders.length) : null
+      senders,
+      connectedCount: used,
+      connectedDomains: domSet.size,
+      slotsLeft: l.capacity != null ? Math.max(0, l.capacity - used) : null
     };
   });
   const domains = [...byDom.entries()]
     .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-    .map(([domain, senders]) => ({ domain, totalSenders: senders.length, senders }));
+    .map(([domain, senders]) => {
+      const perListCounts = {};
+      const listNames = new Set();
+      const uniqEmails = new Set();
+      senders.forEach(x => {
+        perListCounts[x.listId] = (perListCounts[x.listId] || 0) + 1;
+        if (x.listName) listNames.add(x.listName);
+        uniqEmails.add(x.email);
+      });
+      return {
+        domain,
+        totalSenders: senders.length,
+        uniqueSenders: uniqEmails.size,
+        perListCounts,
+        listNames: [...listNames],
+        senders
+      };
+    });
   return {
     lists: listPayloads,
     domains,
     summary: {
       totalLists: lists.length,
+      syncedCount,
+      preAddedLists,
       totalDomains: domains.length,
       totalSenders,
+      totalSlots,
+      fullSlots,
+      openSlots,
       gmailPremiumLists: lists.filter(l => l.isGmailPremium).map(l => l.id)
     },
     logs
@@ -330,64 +412,112 @@ export default async function handler(req, res) {
     if (route === '/config') {
       if (req.method === 'POST' && body.verify) await warmyRequest(cfg, 'GET', '/api/v2/users_splits', null, logs);
       const preview = cfg.apiKey ? '*'.repeat(Math.min(8, Math.max(0, cfg.apiKey.length - 4))) + cfg.apiKey.slice(-4) : '';
-      return res.status(200).json({ ...cfg, apiKey: undefined, hasKey: !!cfg.apiKey, keyPreview: preview, ok: true, logs });
+      return res.status(200).json({
+        ...cfg,
+        apiKey: undefined,
+        hasKey: !!cfg.apiKey,
+        keyPreview: preview,
+        runtime: 'vercel-serverless',
+        rateLimit: { used: 0, limit: cfg.rpmLimit || 58, free: cfg.rpmLimit || 58, queued: 0, paused: false, nextQueueSec: 0 },
+        ok: true,
+        logs
+      });
     }
 
     if (route === '/logout') return res.status(200).json({ ok: true });
 
     if (route === '/warmy/overview' || route === '/jobs/sync') {
       const extraIds = (body.extraIds || (url.searchParams.get('extraIds') || '').split(/[\s,;]+/)).filter(Boolean);
-      const overview = await getOverview(cfg, extraIds, logs);
+      const indexOnly = !!(body.indexOnly || url.searchParams.get('indexOnly') === '1');
+      const overview = await getOverview(cfg, extraIds, logs, {
+        indexOnly,
+        forceFull: !!body.forceFull,
+        splitIds: body.splitIds || [],
+        cachedLists: body.cachedLists || []
+      });
       return res.status(200).json(route === '/jobs/sync' ? { status: 'done', overview, logs } : overview);
     }
 
     if (route === '/warmy/domains/add' || route === '/jobs/add') {
-      const domainText = body.domainText || (body.domains || []).join('\n');
-      const { entries, invalid } = parseDomains(domainText, cfg.senderTpl);
-      if (!entries.length) throw new Error('No valid domains provided.');
+      const tStart = Date.now();
+      const assignments = Array.isArray(body.assignments) ? body.assignments : null;
+      const statuses = {}, errors = {}, tasks = [], entries = [];
+      let invalid = [], splitIds = (body.splitIds || []).map(String);
+      let baseLists = Array.isArray(body.cachedLists) ? body.cachedLists.map(l => ({ ...l, id: String(l.id), senders: [...(l.senders || [])] })) : [];
+
+      if (assignments && assignments.length) {
+        const byLid = new Map();
+        assignments.forEach((a, idx) => {
+          const lid = String(a.splitId || '').trim();
+          const sender = String(a.sender || '').trim().toLowerCase();
+          const domain = String(a.domain || sender.split('@')[1] || '').trim().toLowerCase();
+          if (!lid || !sender || !domain) return;
+          const e = { key: a.key || `${domain}#${idx + 1}`, domain, copyIndex: idx + 1, sender };
+          entries.push(e);
+          if (!byLid.has(lid)) byLid.set(lid, []);
+          byLid.get(lid).push(e);
+        });
+        if (!entries.length) throw new Error('No valid assignments provided.');
+        splitIds = [...byLid.keys()];
+        for (const [lid, arr] of byLid.entries()) tasks.push({ lid, chunk: arr });
+      } else {
+        const domainText = body.domainText || (body.domains || []).join('\n');
+        const parsed = parseDomains(domainText, cfg.senderTpl);
+        entries.push(...parsed.entries);
+        invalid = parsed.invalid;
+        if (!entries.length) throw new Error('No valid domains provided.');
+
+        const isBatch = cfg.addBody.includes('{items}');
+        const step = isBatch ? cfg.batchSize : 1;
+
+        if (body.autoAssignOpen) {
+          const idxResp = await warmyRequest(cfg, 'GET', '/api/v2/users_splits', null, logs);
+          baseLists = parseLists(idxResp.text);
+          const filtered = baseLists
+            .filter(l => (!l.expiredAt || Date.parse(l.expiredAt) > Date.now()) && matchesSplitFilter(l, body.provider, body.tier, body.device))
+            .sort((a, b) => (+b.id || 0) - (+a.id || 0));
+          const q = [...entries];
+          const chosenIds = [];
+          for (const l of filtered) {
+            if (!q.length) break;
+            const cap = l.capacity != null ? l.capacity : 1;
+            const used = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
+            const free = Math.max(0, cap - used);
+            if (free <= 0) continue;
+            const chunk = q.splice(0, free);
+            chosenIds.push(l.id);
+            tasks.push({ lid: l.id, chunk });
+          }
+          q.forEach(e => { statuses[`none::${e.key}`] = 'failed'; errors[`none::${e.key}`] = 'No open Warmy split slots left.'; });
+          if (!chosenIds.length) throw new Error('No open split slots available matching the selected filters.');
+          splitIds = chosenIds;
+        } else {
+          if (!splitIds.length) throw new Error('Select at least one seed list.');
+          const existing = {};
+          if (body.skipConnected !== false) {
+            const cacheMap = new Map(baseLists.map(l => [l.id, l]));
+            await mapPool(splitIds, cfg.concurrency, async lid => {
+              const cached = cacheMap.get(lid);
+              if (cached && cached.sendersLoaded) {
+                existing[lid] = new Set((cached.senders || []).map(s => s.email));
+                return;
+              }
+              try { existing[lid] = new Set((await fetchSenders(cfg, lid, logs)).map(s => s.email)); } catch { existing[lid] = new Set(); }
+            });
+          }
+          splitIds.forEach(lid => {
+            const toAdd = [];
+            entries.forEach(e => {
+              if (existing[lid]?.has(e.sender)) statuses[`${lid}::${e.key}`] = 'skipped';
+              else toAdd.push(e);
+            });
+            for (let i = 0; i < toAdd.length; i += step) tasks.push({ lid, chunk: toAdd.slice(i, i + step) });
+          });
+        }
+      }
 
       const isBatch = cfg.addBody.includes('{items}');
-      const step = isBatch ? cfg.batchSize : 1;
-      const statuses = {}, errors = {}, tasks = [];
-      let splitIds = (body.splitIds || []).map(String);
-
-      if (body.autoAssignOpen) {
-        const idxResp = await warmyRequest(cfg, 'GET', '/api/v2/users_splits', null, logs);
-        const liveLists = parseLists(idxResp.text)
-          .filter(l => (!l.expiredAt || Date.parse(l.expiredAt) > Date.now()) && matchesSplitFilter(l, body.provider, body.tier, body.device))
-          .sort((a, b) => (+b.id || 0) - (+a.id || 0));
-        const q = [...entries];
-        const chosenIds = [];
-        for (const l of liveLists) {
-          if (!q.length) break;
-          const cap = l.capacity != null ? l.capacity : 1;
-          const used = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
-          const free = Math.max(0, cap - used);
-          if (free <= 0) continue;
-          const chunk = q.splice(0, free);
-          chosenIds.push(l.id);
-          tasks.push({ lid: l.id, chunk });
-        }
-        q.forEach(e => { statuses[`none::${e.key}`] = 'failed'; errors[`none::${e.key}`] = 'No open Warmy split slots left.'; });
-        if (!chosenIds.length) throw new Error('No open split slots available matching the selected filters.');
-        splitIds = chosenIds;
-      } else {
-        if (!splitIds.length) throw new Error('Select at least one seed list.');
-        const existing = {};
-        if (body.skipConnected !== false) {
-          await mapPool(splitIds, cfg.concurrency, async lid => {
-            try { existing[lid] = new Set((await fetchSenders(cfg, lid, logs)).map(s => s.email)); } catch { existing[lid] = new Set(); }
-          });
-        }
-        splitIds.forEach(lid => {
-          const toAdd = [];
-          entries.forEach(e => {
-            if (existing[lid]?.has(e.sender)) statuses[`${lid}::${e.key}`] = 'skipped';
-            else toAdd.push(e);
-          });
-          for (let i = 0; i < toAdd.length; i += step) tasks.push({ lid, chunk: toAdd.slice(i, i + step) });
-        });
-      }
+      const listMap = new Map(baseLists.map(l => [l.id, l]));
 
       const addChunk = async (lid, chunk) => {
         try {
@@ -400,6 +530,15 @@ export default async function handler(req, res) {
             await warmyWriteWithFallback(cfg, cfg.addMethod, fill(cfg.addPath, { splitId: lid }), fill(cfg.addBody, { splitId: lid, items: payload }), logs);
           }
           chunk.forEach(e => { statuses[`${lid}::${e.key}`] = 'added'; });
+          const target = listMap.get(lid);
+          if (target) {
+            target.senders = target.senders || [];
+            chunk.forEach(c => {
+              if (!target.senders.some(s => s.email === c.sender)) target.senders.push({ id: null, email: c.sender, domain: c.domain });
+            });
+            target.sendersLoaded = true;
+            target.addedSendersAmount = target.senders.length;
+          }
         } catch (err) {
           if (chunk.length > 1) {
             const mid = Math.ceil(chunk.length / 2);
@@ -421,24 +560,30 @@ export default async function handler(req, res) {
         const entry = entries.find(x => x.key === ek);
         if (entry) results.push({ listId: lid, domain: entry.domain, key: entry.key, sender: entry.sender, status: statuses[k], error: errors[k] || '' });
       });
-      const overview = await getOverview(cfg, body.extraIds || [], logs).catch(() => null);
+      const overview = baseLists.length ? buildOverviewPayload(baseLists, logs, cfg) : null;
+      const elapsedMs = Math.max(1, Date.now() - tStart);
       const outPayload = {
         added: results.filter(r => r.status === 'added').length,
         skipped: results.filter(r => r.status === 'skipped').length,
         failed: results.filter(r => r.status === 'failed').length,
         invalid, results, overview, logs
       };
-      return res.status(200).json(route === '/jobs/add' ? { status: 'done', result: outPayload, overview, elapsedMs: 0, logs } : outPayload);
+      return res.status(200).json(route === '/jobs/add' ? { status: 'done', result: outPayload, overview, elapsedMs, logs } : outPayload);
     }
 
     if (route === '/warmy/domains/remove' || route === '/jobs/remove') {
+      const tStart = Date.now();
+      let baseLists = Array.isArray(body.cachedLists) ? body.cachedLists.map(l => ({ ...l, id: String(l.id), senders: [...(l.senders || [])] })) : [];
       let targets = (body.items || []).map(x => ({ listId: String(x.listId), id: x.id ?? null, email: String(x.email || '').toLowerCase() })).filter(x => x.listId && x.email);
       if (!targets.length && (body.domains || []).length) {
         const domSet = new Set(body.domains.map(d => d.toLowerCase()));
         const filter = (body.splitIds || []).length ? new Set(body.splitIds.map(String)) : null;
-        const ov = await getOverview(cfg, body.extraIds || [], logs);
-        ov.lists.filter(l => !filter || filter.has(l.id)).forEach(l => {
-          l.senders.filter(s => domSet.has(s.domain)).forEach(s => targets.push({ listId: l.id, id: s.id, email: s.email }));
+        if (!baseLists.length) {
+          const ov = await getOverview(cfg, body.extraIds || [], logs);
+          baseLists = ov.lists;
+        }
+        baseLists.filter(l => !filter || filter.has(l.id)).forEach(l => {
+          (l.senders || []).filter(s => domSet.has(s.domain)).forEach(s => targets.push({ listId: l.id, id: s.id, email: s.email }));
         });
       }
       const byList = new Map();
@@ -449,15 +594,23 @@ export default async function handler(req, res) {
         for (let i = 0; i < arr.length; i += batchSz) chunks.push({ lid, chunk: arr.slice(i, i + batchSz) });
       }
       let failed = 0; const errList = [];
+      const listMap = new Map(baseLists.map(l => [l.id, l]));
       await mapPool(chunks, cfg.concurrency, async ({ lid, chunk }) => {
         try {
           const itemsJson = JSON.stringify(chunk.map(x => ({ id: x.id, email: x.email, _destroy: true })));
-          await warmyRequest(cfg, cfg.remMethod, fill(cfg.remPath, { splitId: lid }), fill(cfg.remBody, { splitId: lid, items: itemsJson }), logs);
+          await warmyWriteWithFallback(cfg, cfg.remMethod, fill(cfg.remPath, { splitId: lid }), fill(cfg.remBody, { splitId: lid, items: itemsJson }), logs);
+          const lObj = listMap.get(lid);
+          if (lObj) {
+            const remSet = new Set(chunk.map(x => x.email));
+            lObj.senders = (lObj.senders || []).filter(s => !remSet.has(String(s.email).toLowerCase()));
+            lObj.addedSendersAmount = lObj.senders.length;
+          }
         } catch (e) { failed += chunk.length; errList.push(e.message); }
       });
-      const overview = await getOverview(cfg, body.extraIds || [], logs).catch(() => null);
+      const overview = baseLists.length ? buildOverviewPayload(baseLists, logs, cfg) : null;
+      const elapsedMs = Math.max(1, Date.now() - tStart);
       const outPayload = { removed: Math.max(0, targets.length - failed), failed, errors: errList, overview, logs };
-      return res.status(200).json(route === '/jobs/remove' ? { status: 'done', result: outPayload, overview, elapsedMs: 0, logs } : outPayload);
+      return res.status(200).json(route === '/jobs/remove' ? { status: 'done', result: outPayload, overview, elapsedMs, logs } : outPayload);
     }
 
     if (route === '/jobs/download') {
@@ -547,6 +700,14 @@ export default async function handler(req, res) {
         throw new Error(errList[0]);
       }
       const fmt = (body.format || 'csv').toLowerCase();
+      if (fmt === 'json_chunks') {
+        return res.status(200).json({
+          receiversByList,
+          failedCount: errList.length,
+          failedErrors: errList,
+          logs
+        });
+      }
       res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
       if (fmt === 'zip') {
         const files = [];
