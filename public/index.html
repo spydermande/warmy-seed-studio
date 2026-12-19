@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WarmyGenerator — Seed Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#FAF8F3;--card:#FFFFFF;--ink:#171D2C;--mute:#6E6350;--soft:#A99A82;--line:#EBE6DE;--line-2:#D8CFC0;
+  --side:#151A28;--side-ink:#FFFFFF;--side-mute:rgba(255,255,255,.65);--side-hover:rgba(255,255,255,.08);
+  --gold:#C3A276;--gold-hover:#B08D5F;--gold-soft:#FAF4EA;
+  --navy:#0E1320;--mint-bg:#ECF8F0;--mint-border:#CBEAD7;--mint-ink:#1E6F43;
+  --rose-bg:#FDF0F4;--rose-border:#F5CACA;--rose-ink:#B42318;
+  --amber-bg:#FDF8F2;--amber-border:#F4D6B3;--amber-ink:#B45309;
+  --alert:#DC2626;--alert-dark:#B91C1C;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Figtree,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+a{color:inherit;text-decoration:none}
+button,input,select,textarea{font:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+[hidden]{display:none!important}
+
+/* Shell */
+.app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+.mobile-bar{display:none;background:var(--side);color:#fff;padding:12px 16px;align-items:center;justify-content:space-between}
+@media (max-width:960px){
+  .app{grid-template-columns:1fr}
+  .sidebar{display:none!important}
+  .sidebar.open{display:flex!important;position:fixed;inset:0 auto 0 0;width:248px;z-index:60}
+  .mobile-bar{display:flex}
+}
+
+/* Sidebar */
+.sidebar{background:var(--side);color:#fff;padding:18px 14px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;border-right:1px solid rgba(255,255,255,.06)}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px}
+.brand-mark{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#F59E0B,#EF4444);display:flex;align-items:center;justify-content:center;gap:2.5px;padding:6px;box-shadow:0 4px 12px rgba(239,68,68,.3)}
+.brand-mark i{display:block;width:4px;border-radius:2px;background:#fff}
+.brand-mark i:nth-child(1){height:10px;opacity:.75}
+.brand-mark i:nth-child(2){height:15px}
+.brand-mark i:nth-child(3){height:19px}
+.brand-name{font-weight:700;font-size:15px;letter-spacing:-.01em;line-height:1.15}
+.brand-sub{font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--gold);text-transform:uppercase;margin-top:2px}
+.nav-sec{font-size:10px;font-weight:700;letter-spacing:.09em;color:rgba(255,255,255,.4);padding:8px 10px 6px;text-transform:uppercase}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav a,.nav button{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:12px;border:0;background:transparent;color:var(--side-mute);font-size:13px;font-weight:500;cursor:pointer;text-align:left;width:100%;transition:all .15s}
+.nav a:hover,.nav button:hover{background:var(--side-hover);color:#fff}
+.nav a.active,.nav button.active{background:linear-gradient(90deg,rgba(195,162,118,.24),rgba(195,162,118,.08));color:#fff;font-weight:600;border:1px solid rgba(195,162,118,.28)}
+.nav-l{display:flex;align-items:center;gap:10px}
+.nav-ic{width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.06);display:grid;place-items:center;flex-shrink:0}
+.nav a.active .nav-ic,.nav button.active .nav-ic{background:var(--gold);color:#151A28}
+.nav-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#fff}
+.dot-red{width:8px;height:8px;border-radius:99px;background:#EF4444;display:inline-block}
+.dot-green{width:7px;height:7px;border-radius:99px;background:#10B981;display:inline-block}
+.dot-pulse{animation:pulse 1.1s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(1.25)}}
+
+.side-foot{margin-top:auto;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:12px}
+.ws-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.ws-ava{width:32px;height:32px;border-radius:99px;background:rgba(255,255,255,.09);display:grid;place-items:center;color:var(--gold);font-weight:700}
+.ws-name{font-size:13px;font-weight:600;color:#fff}
+.ws-id{font-size:11px;color:rgba(255,255,255,.45)}
+.api-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:11px;font-weight:600;background:rgba(16,185,129,.15);color:#34D399;border:1px solid rgba(16,185,129,.25)}
+.api-pill.off{background:rgba(239,68,68,.15);color:#FCA5A5;border-color:rgba(239,68,68,.25)}
+.side-actions{display:flex;gap:6px;margin-top:10px}
+.side-btn{flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#fff;font-size:11px;font-weight:600;cursor:pointer}
+.side-btn:hover{background:rgba(255,255,255,.12)}
+
+/* Top Banner + Alert Strip */
+.main-col{display:flex;flex-direction:column;min-width:0}
+.topbar{background:#FFFFFF;border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tb-left{display:flex;flex-direction:column}
+.tb-title{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700}
+.ws-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;background:var(--mint-bg);border:1px solid var(--mint-border);color:var(--mint-ink);font-size:11px;font-weight:600}
+.tb-sub{font-size:12px;color:var(--mute)}
+.grow{flex:1}
+.pill-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stat-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:#FAF8F3;font-size:12px;font-weight:600;color:var(--ink);white-space:nowrap}
+.stat-pill.mint{background:var(--mint-bg);border-color:var(--mint-border);color:var(--mint-ink)}
+.stat-pill.rose{background:var(--rose-bg);border-color:var(--rose-border);color:var(--rose-ink)}
+.stat-pill.crimson{background:var(--alert);border-color:var(--alert);color:#fff}
+.stat-pill.gold{background:var(--gold-soft);border-color:#E5D7C0;color:#7A5A2B}
+.btn-refresh{background:var(--navy);color:#fff;border:0;border-radius:99px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn-refresh:hover:not(:disabled){background:#1E263B}
+.btn-refresh:disabled{opacity:.55;cursor:default}
+
+.sync-banner{background:var(--alert);color:#fff;padding:8px 24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:600}
+.sb-tag{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;background:#FEF3C7;color:#92400E;font-size:12px;font-weight:700}
+.sb-eta{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:99px;background:rgba(0,0,0,.22);color:#fff;font-size:12px;font-weight:600;font-family:ui-monospace,Menlo,Consolas,monospace}
+.sb-btn{padding:5px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid rgba(255,255,255,.35);background:#fff;color:var(--ink)}
+.sb-btn.stop{background:rgba(0,0,0,.28);color:#fff;border-color:rgba(255,255,255,.3)}
+
+/* Content Container */
+.content{padding:20px 24px 48px;max-width:1420px;width:100%;margin:0 auto;flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:0 1px 2px rgba(23,29,44,.03)}
+.mb16{margin-bottom:16px}.mb12{margin-bottom:12px}.mt12{margin-top:12px}
+
+/* KPI Grid (5 Cards) */
+.kpis5{display:grid;grid-template-columns:repeat(5,minmax(160px,1fr));gap:14px;margin-bottom:16px}
+@media (max-width:1200px){.kpis5{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:4px}
+.kpi.cream{background:#FCF8F1;border-color:#F0E3CC}
+.kpi.mint{background:#F1FAF4;border-color:#CBEAD7}
+.kpi.rose{background:#FDF3F4;border-color:#F5D4D7}
+.kpi-top{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--mute);text-transform:uppercase}
+.kpi-ic{width:30px;height:30px;border-radius:9px;background:#F4EFE6;display:grid;place-items:center;color:var(--mute)}
+.kpi.mint .kpi-ic{background:#DDF3E4;color:var(--mint-ink)}
+.kpi.rose .kpi-ic{background:#FBE2E4;color:var(--rose-ink)}
+.kpi-val{font-size:28px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:baseline;gap:8px;margin-top:2px}
+.kpi.mint .kpi-val{color:var(--mint-ink)}
+.kpi.rose .kpi-val{color:var(--rose-ink)}
+.kpi-chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;background:#EFEAE0;color:var(--mute)}
+.kpi-sub{font-size:12px;color:var(--mute)}
+.bar-track{height:5px;border-radius:99px;background:#EFEAE0;overflow:hidden;margin-top:8px}
+.bar-fill{height:100%;background:var(--gold);border-radius:99px;transition:width .25s}
+
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.grid-2-1{display:grid;grid-template-columns:1.85fr 1fr;gap:16px;margin-bottom:16px}
+@media (max-width:1024px){.grid-2,.grid-2-1{grid-template-columns:1fr}}
+
+/* Buttons & Controls */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:13px;font-weight:600;cursor:pointer;transition:all .15s}
+.btn:hover:not(:disabled){background:#FAF8F3;border-color:var(--line-2)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-gold{background:var(--gold);color:#fff;border-color:var(--gold)}
+.btn-gold:hover:not(:disabled){background:var(--gold-hover);border-color:var(--gold-hover)}
+.btn-navy{background:var(--navy);color:#fff;border-color:var(--navy)}
+.btn-navy:hover:not(:disabled){background:#1E2538}
+.btn-danger{background:#fff;color:var(--rose-ink);border-color:var(--rose-border)}
+.btn-danger:hover:not(:disabled){background:var(--rose-bg)}
+.btn-sm{padding:6px 11px;font-size:12px;border-radius:8px}
+
+.seg{display:inline-flex;gap:4px;background:#F4EFE6;padding:4px;border-radius:11px;border:1px solid var(--line)}
+.seg button{border:0;background:transparent;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:600;color:var(--mute);cursor:pointer}
+.seg button.active{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+
+.prov-bar{display:flex;gap:6px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;margin-bottom:14px}
+.prov-bar button{border:0;background:transparent;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;color:var(--mute);cursor:pointer}
+.prov-bar button.active{background:#F4EFE6;color:var(--ink)}
+
+input,select,textarea{font:inherit;font-size:13px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.search-wrap{position:relative}
+.search-wrap input{padding-left:32px}
+.search-ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--soft);pointer-events:none}
+
+/* Flip Clock Countdown */
+.wave-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.flip-wrap{display:flex;align-items:center;gap:6px}
+.flip-lbl{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--mute);text-transform:uppercase;margin-right:4px}
+.flip-unit{display:flex;flex-direction:column;align-items:center;gap:2px}
+.flip-digits{display:flex;gap:3px}
+.flip-d{width:24px;height:30px;border-radius:6px;background:var(--navy);color:#fff;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:15px;display:grid;place-items:center}
+.flip-sub{font-size:9px;font-weight:700;color:var(--soft);letter-spacing:.06em}
+
+/* Table */
+.tw{overflow-x:auto;border-top:1px solid var(--line)}
+table{width:100%;border-collapse:collapse}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--mute);text-transform:uppercase;background:#FAF8F3;white-space:nowrap}
+td{font-size:13px}
+.dom-pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:99px;border:1px solid transparent;font-size:12px;font-weight:600}
+.copy-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;background:#fff;border:1px solid var(--line);font-size:11px;font-weight:600;color:var(--mute);margin-left:6px}
+
+/* KV List */
+.kv-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.kv-row:last-child{border-bottom:0}
+.kv-k{color:var(--mute)}
+.kv-v{font-weight:600;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+
+/* Activities */
+.act-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#FAF8F3;margin-top:8px;flex-wrap:wrap}
+.act-tag{font-size:10px;font-weight:700;letter-spacing:.06em;padding:3px 8px;border-radius:6px;background:#EFE0BF;color:#7A5A2B;text-transform:uppercase}
+.act-tag.done{background:var(--mint-bg);color:var(--mint-ink)}
+.act-tag.err{background:var(--rose-bg);color:var(--rose-ink)}
+
+/* Footer */
+footer{text-align:center;padding:18px;font-size:12px;color:var(--mute);border-top:1px solid var(--line);background:var(--bg)}
+
+/* Modal */
+.modal-bg{position:fixed;inset:0;background:rgba(23,29,44,.42);backdrop-filter:blur(2px);display:grid;place-items:center;z-index:80;padding:16px}
+.modal{background:#fff;border:1px solid var(--line);border-radius:16px;max-width:580px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 24px 60px rgba(0,0,0,.22)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line)}
+.modal-body{padding:18px 20px}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--line);background:#FAF8F3}
+label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--mute);text-transform:uppercase;margin-bottom:12px}
+.grid-f{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:640px){.grid-f{grid-template-columns:1fr}}
+.err-box{background:var(--rose-bg);border:1px solid var(--rose-border);color:var(--rose-ink);padding:10px 12px;border-radius:10px;font-size:12px;margin-top:10px}
+.ok-box{background:var(--mint-bg);border:1px solid var(--mint-border);color:var(--mint-ink);padding:10px 12px;border-radius:10px;font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+
+<div class="mobile-bar">
+  <div class="brand" style="padding:0"><span class="brand-mark"><i></i><i></i><i></i></span><b style="margin-left:4px">WarmyGenerator</b></div>
+  <button id="mobMenuBtn" class="side-btn" style="flex:0 0 auto;padding:6px 12px">☰ Menu</button>
+</div>
+
+<div class="app">
+  <!-- Left Sidebar -->
+  <aside id="sidebar" class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><i></i><i></i><i></i></div>
+      <div>
+        <div class="brand-name">WarmyGenerator</div>
+        <div class="brand-sub">Seed Studio</div>
+      </div>
+    </div>
+
+    <div class="nav-sec">Workspace</div>
+    <nav class="nav" id="mainNav">
+      <a href="/" data-route="dashboard" class="active">
+        <span class="nav-l"><span class="nav-ic">⊞</span><span>Dashboard</span></span>
+      </a>
+      <a href="/seed-lists" data-route="seed-lists">
+        <span class="nav-l"><span class="nav-ic">☰</span><span>Seed Lists</span></span>
+      </a>
+      <a href="/bulk-download" data-route="bulk-download">
+        <span class="nav-l"><span class="nav-ic">⇩</span><span>Bulk Seed Download</span></span>
+      </a>
+      <a href="/running-apps" data-route="running-apps">
+        <span class="nav-l"><span class="nav-ic">∿</span><span>Running Apps</span></span>
+        <span id="navRunningBadge" class="nav-badge" hidden><span id="navRunningNum">1</span><span class="dot-red dot-pulse"></span></span>
+      </a>
+    </nav>
+
+    <div class="side-foot">
+      <div class="ws-row">
+        <div class="ws-ava" id="wsAvatar">W</div>
+        <div>
+          <div class="ws-name" id="wsNameSide">Warmy Workspace</div>
+          <div class="ws-id" id="wsIdSide">Not linked</div>
+        </div>
+      </div>
+      <div id="apiConnPill" class="api-pill off"><span class="dot-green"></span><span id="apiConnTxt">Not Connected</span></div>
+      <div class="side-actions">
+        <button id="openApiModalBtn" class="side-btn">API Settings</button>
+        <button id="logoutSideBtn" class="side-btn" hidden>Disconnect</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="main-col">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="tb-left">
+        <div class="tb-title">
+          <span id="tbPageName">Dashboard</span>
+          <span class="ws-chip"><span class="dot-green"></span><span id="tbWsName">Warmy Workspace</span></span>
+        </div>
+        <div class="tb-sub" id="tbPageSub">Overview &amp; Recent Activities</div>
+      </div>
+      <span class="grow"></span>
+      <div class="pill-bar">
+        <a href="/seed-lists" data-route="seed-lists" class="stat-pill" id="pillDomLists">0 domains · 0 lists</a>
+        <a href="/bulk-download" data-route="bulk-download" class="stat-pill mint" id="pillFreeSlots">0 free slots</a>
+        <span class="stat-pill rose" id="pillRpm">0/50 RPM</span>
+        <span class="stat-pill gold" id="pillTimer" style="font-family:ui-monospace,Menlo,Consolas,monospace">⏱ 0.00s</span>
+        <span class="stat-pill" id="pillLastFetched">Last fetched: Not yet</span>
+        <button id="tbRefreshBtn" class="btn-refresh">⟳ Refresh</button>
+      </div>
+    </header>
+
+    <!-- Live Sync Alert Banner -->
+    <div id="liveBanner" class="sync-banner" hidden>
+      <span class="dot-red" style="background:#fff"></span>
+      <span id="liveBannerTitle">Syncing Warmy Splits</span>
+      <span class="sb-tag" id="liveBannerTag">Running 0/0</span>
+      <span class="sb-eta" id="liveBannerEta">ETA ~0s · ⏱ 0.00s</span>
+      <span class="grow"></span>
+      <button id="liveGoRunningBtn" class="sb-btn">Running Apps ↗</button>
+      <button id="liveStopBtn" class="sb-btn stop">Stop Sync</button>
+    </div>
+
+    <main class="content">
+      <!-- PAGE 1: DASHBOARD -->
+      <section id="page-dashboard">
+        <div class="kpis5" id="dashKpis"></div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:14px">
+              <div>
+                <h2 style="margin:0;font-size:15px">Seed Slot Capacity Breakdown</h2>
+                <div style="font-size:12px;color:var(--mute)">Full vs remaining slots across Warmy providers</div>
+              </div>
+              <a href="/seed-lists" data-route="seed-lists" style="font-size:12px;font-weight:600;color:var(--gold-hover)">Inspect Splits →</a>
+            </div>
+            <div id="capBreakdown"></div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:14px">
+              <div>
+                <h2 style="margin:0;font-size:15px">Seed Retrieval Volume by Batch</h2>
+                <div style="font-size:12px;color:var(--mute)" id="volSub">0 CSVs exported · 0 unique seeds</div>
+              </div>
+              <span class="stat-pill mint" id="volTotalBadge">0</span>
+            </div>
+            <div id="batchChartArea" style="min-height:110px;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px">Run your first bulk download to see batch volume charts.</div>
+          </div>
+        </div>
+
+        <div class="grid-2-1">
+          <div class="card">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px">
+              <div>
+                <h2 style="margin:0;font-size:15px">Recent Download Batches</h2>
+                <div style="font-size:12px;color:var(--mute)">Latest bulk seed list runs and one-click ZIP downloads.</div>
+              </div>
+              <a href="/running-apps" data-route="running-apps" style="font-size:12px;font-weight:600;color:var(--gold-hover)">Open Running Apps →</a>
+            </div>
+            <div id="recentBatchesBox"></div>
+          </div>
+
+          <div class="card">
+            <div style="margin-bottom:12px">
+              <h2 style="margin:0;font-size:15px">Warmy API Status</h2>
+              <div style="font-size:12px;color:var(--mute)" id="apiHostLbl">api.warmy.io</div>
+            </div>
+            <div id="apiStatusRows"></div>
+            <div style="display:flex;gap:8px;margin-top:14px">
+              <button id="testApiBtn" class="btn btn-navy" style="flex:1">⟳ Test API Connection</button>
+              <button id="cfgApiDashBtn" class="btn" style="flex:0 0 auto">Edit Key</button>
+            </div>
+            <div id="testApiMsg" style="font-size:12px;margin-top:8px"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+            <div>
+              <h2 style="margin:0;font-size:15px">Recent Activities</h2>
+              <div style="font-size:12px;color:var(--mute)">Live &amp; past downloading, domain adding, split fetching, and deletion logs with domain counts and duration.</div>
+            </div>
+            <div class="seg" id="actFilters">
+              <button data-af="all" class="active">All</button>
+              <button data-af="downloading">Downloading</button>
+              <button data-af="adding">Adding</button>
+              <button data-af="fetching">Fetching</button>
+              <button data-af="deleting">Deleting</button>
+            </div>
+          </div>
+          <div id="recentActList"></div>
+        </div>
+      </section>
+
+      <!-- PAGE 2: SEED LISTS -->
+      <section id="page-seed-lists" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <div class="seg" id="slDeviceSeg">
+            <button data-dev="all" class="active">All</button>
+            <button data-dev="desktop">Desktop</button>
+            <button data-dev="mobile">Mobile</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="slSyncBtn" class="btn btn-sm">⟳ Sync Now</button>
+            <button id="slStopBtn" class="btn btn-danger btn-sm" hidden>Stop Sync</button>
+            <button id="slAddSenderBtn" class="btn btn-sm">+ Add sender</button>
+            <button id="slDeleteAllBtn" class="btn btn-danger btn-sm">Delete All (0)</button>
+            <button id="slDownloadAllBtn" class="btn btn-gold btn-sm">⇩ Download All (0)</button>
+          </div>
+        </div>
+
+        <div class="prov-bar" id="slProvBar">
+          <button data-prov="all" class="active">All Lists</button>
+          <button data-prov="gmail_standard">Gmail Standard</button>
+          <button data-prov="gmail_premium">Gmail Premium</button>
+          <button data-prov="google_workspace">Google Workspace</button>
+          <button data-prov="outlook">Outlook</button>
+          <button data-prov="ms365">MS365</button>
+          <button data-prov="yahoo">Yahoo</button>
+        </div>
+
+        <!-- Wave Sync Progress Card -->
+        <div id="slWaveCard" class="wave-card" hidden>
+          <div style="flex:1;min-width:260px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <strong style="font-size:12px;letter-spacing:.05em;text-transform:uppercase">Syncing Warmy Seed Lists</strong>
+              <span class="stat-pill" id="slWaveRpm">0/50 req/min</span>
+              <span class="stat-pill" id="slWaveCount">0/0 synced</span>
+              <span class="stat-pill gold" id="slWaveEta">ETA: 0s</span>
+            </div>
+            <div id="slWaveMsg" style="font-size:13px;color:var(--mute)">Preparing…</div>
+            <div class="bar-track" style="max-width:460px"><div id="slWaveBar" class="bar-fill" style="width:0%"></div></div>
+          </div>
+          <div class="flip-wrap" id="slFlipClock"></div>
+        </div>
+
+        <div class="card" style="padding:0;overflow:hidden">
+          <div style="padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <div class="seg" id="slSubTabs">
+                <button data-st="preadded" class="active">Pre-Added Lists (0)</button>
+                <button data-st="domains">Total Domains (0)</button>
+                <button data-st="splits">Warmy Splits (0)</button>
+              </div>
+              <span id="slSummaryTxt" style="font-size:12px;color:var(--mute)">0 unique domains · 0 total seeds</span>
+            </div>
+            <div class="search-wrap" style="width:260px">
+              <span class="search-ic">🔍</span>
+              <input id="slSearch" placeholder="Search domain, sender, or split...">
+            </div>
+          </div>
+
+          <div class="tw">
+            <table>
+              <thead id="slThead"></thead>
+              <tbody id="slTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 3: BULK SEED DOWNLOAD -->
+      <section id="page-bulk-download" hidden>
+        <div class="card">
+          <div class="seg mb16" id="bdMainTabs">
+            <button data-bdt="preadded" class="active">⇩ Pre-Added Seed Downloads (0)</button>
+            <button data-bdt="add">+ Add Domains to Warmy</button>
+          </div>
+
+          <!-- Tab A: Pre-Added Seed Downloads -->
+          <div id="bdTabPreadded">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+              <select id="bdProvSel" style="width:170px">
+                <option value="all">All Providers</option>
+                <option value="gmail">Gmail</option>
+                <option value="google_workspace">Google Workspace</option>
+                <option value="outlook">Outlook</option>
+                <option value="ms365">MS365</option>
+                <option value="yahoo">Yahoo</option>
+              </select>
+              <select id="bdDevSel" style="width:150px">
+                <option value="all">All Devices</option>
+                <option value="desktop">Desktop</option>
+                <option value="mobile">Mobile</option>
+              </select>
+              <span class="grow"></span>
+              <div class="search-wrap" style="width:260px">
+                <span class="search-ic">🔍</span>
+                <input id="bdSearch" placeholder="Filter stored pre-added domains...">
+              </div>
+            </div>
+
+            <div class="tw" style="border:1px solid var(--line);border-radius:12px">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:36px"><input type="checkbox" id="bdChkAll"></th>
+                    <th>Sender</th>
+                    <th>Domain &amp; Copy</th>
+                    <th>Warmy Split</th>
+                    <th>Export CSV</th>
+                    <th>Seeds</th>
+                    <th>Updated</th>
+                    <th style="text-align:right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="bdTbody"></tbody>
+              </table>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+              <span class="stat-pill" id="bdShowingPill">0 showing</span>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mute);cursor:pointer" title="Reuse unchanged split seed CSVs cached locally for instant re-export">
+                  <input type="checkbox" id="bdUseCacheChk" checked> Use cached seeds
+                </label>
+                <select id="bdExportFormat" style="width:255px">
+                  <option value="zip">ZIP (Seed CSVs · email,from_name)</option>
+                  <option value="seed_csv">CSV (email,from_name)</option>
+                  <option value="one_to_one">CSV (1 Domain = 1 Seed)</option>
+                  <option value="csv">CSV (All Seeds per Domain)</option>
+                  <option value="unique_csv">CSV (Unique Seeds Only)</option>
+                </select>
+                <button id="bdSyncBtn" class="btn">⟳ Sync Splits</button>
+                <button id="bdDlAllBtn" class="btn btn-gold">⇩ Download All Pre-Added (0)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab B: Add Domains to Warmy -->
+          <div id="bdTabAdd" hidden>
+            <div class="card mb16" style="background:#FAF8F3">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+                <strong style="font-size:12px;letter-spacing:.06em;text-transform:uppercase">✦ Warmy Empty Seed Space</strong>
+                <button id="checkEmptyBtn" class="btn btn-sm">⟳ Check Empty Space</button>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px" id="emptySpaceCards"></div>
+              <div id="emptySpaceBreakdown" style="font-size:12px;color:var(--mute);margin-top:10px"></div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px">
+              <label class="fld" style="margin:0">Provider Filter
+                <select id="addProvFilter">
+                  <option value="">All Providers</option>
+                  <option value="gmail">Gmail</option>
+                  <option value="google_workspace">Google Workspace</option>
+                  <option value="outlook">Outlook</option>
+                  <option value="ms365">MS365</option>
+                  <option value="yahoo">Yahoo</option>
+                </select>
+              </label>
+              <label class="fld" style="margin:0">Tier / Group
+                <select id="addTierFilter">
+                  <option value="">All Tiers</option>
+                  <option value="premium">Premium</option>
+                  <option value="standard">Standard</option>
+                </select>
+              </label>
+              <label class="fld" style="margin:0">Device
+                <select id="addDevFilter">
+                  <option value="">All Devices</option>
+                  <option value="desktop">Desktop</option>
+                  <option value="mobile">Mobile</option>
+                </select>
+              </label>
+              <label class="fld" style="margin:0">Target Split
+                <select id="addTargetSplit">
+                  <option value="auto">Auto-assign to open splits</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:12px">
+              <div>
+                <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:6px">
+                  <span>Paste Domains / Senders</span>
+                  <span id="addQueuedCount" style="color:var(--mute)">0 queued</span>
+                </div>
+                <textarea id="addDomainsBox" rows="7" style="width:100%" placeholder="Enter domains or sender emails in EXACT sequence (one per line)...&#10;info@leadcrizone.com&#10;funnelcflow.com&#10;archsmartye.co.in x2"></textarea>
+              </div>
+              <div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:#FAF8F3;display:flex;flex-direction:column;height:100%">
+                <div style="font-size:12px;font-weight:700;margin-bottom:6px" id="seqQueueHeader">Given Sequence Queue (0 total across 0 unique domains)</div>
+                <div id="seqQueueList" style="flex:1;max-height:170px;overflow:auto;font-size:12px;color:var(--mute)">Paste domains or sender emails on the left (supports <code>domain.com x5</code>) to preview the exact adding sequence.</div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-top:10px;border-top:1px solid var(--line)">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span style="font-size:12px;color:var(--mute)">Default prefix:</span>
+                <input id="defaultPrefix" value="info" style="width:90px;padding:5px 9px">
+                <span style="font-size:12px;color:var(--mute)">@domain</span>
+                <input type="file" id="importCsvFile" accept=".txt,.csv" hidden>
+                <button id="importCsvBtn" class="btn btn-sm">📄 Import CSV/TXT</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="font-size:12px;color:var(--mute)" id="toAddLbl">To Add: 0</span>
+                <button id="submitAddDomainsBtn" class="btn btn-gold" disabled>Add Domains to Warmy (0)</button>
+              </div>
+            </div>
+            <div id="addDomainsResult"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 4: RUNNING APPS -->
+      <section id="page-running-apps" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+          <span id="raActivePill" class="stat-pill">Idle</span>
+          <a href="/bulk-download" data-route="bulk-download" class="btn btn-gold">⇩ Download Seeds</a>
+        </div>
+
+        <div id="raJobCard" class="card mb16" hidden>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
+            <strong id="raJobTitle" style="font-size:15px">● Syncing Warmy Splits</strong>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="stat-pill gold" id="raJobEta">ETA: 0s</span>
+              <span class="stat-pill" id="raJobTimer" style="font-family:ui-monospace,Menlo,Consolas,monospace">⏱ 0.00s</span>
+              <button id="raStopBtn" class="btn btn-danger btn-sm">⊘ Stop</button>
+            </div>
+          </div>
+          <div class="bar-track" style="height:8px;margin-bottom:8px"><div id="raJobBar" class="bar-fill" style="width:0%"></div></div>
+          <div id="raJobSub" style="font-size:12px;color:var(--mute)">0 / 0 splits indexed into localStorage · 0 API reqs</div>
+        </div>
+
+        <div class="wave-card">
+          <div>
+            <div style="font-size:13px;font-weight:600" id="raWaveDesc">Rate-limit monitor — counting requests toward 50 req/min limit</div>
+            <div style="font-size:12px;color:var(--mute);margin-top:2px" id="raWaveStats">0 / 50 req/min used · 50 slots free · 0 queued</div>
+          </div>
+          <div class="flip-wrap" id="raFlipClock"></div>
+        </div>
+
+        <div class="card mb16">
+          <h2 style="margin:0 0 4px;font-size:15px">Recent App Actions</h2>
+          <div style="font-size:12px;color:var(--mute);margin-bottom:10px">Latest background downloading, adding &amp; sync actions</div>
+          <div id="raActionsList"></div>
+        </div>
+
+        <div class="card">
+          <h2 style="margin:0 0 10px;font-size:15px" id="raBatchesHeader">Download Batches (0)</h2>
+          <div id="raBatchesList"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>Made with <span style="color:#EF4444">❤️</span> by <strong>WarmyGenerator Seed Studio</strong></footer>
+  </div>
+</div>
+
+<!-- API Settings & Add Sender Modal -->
+<div id="apiModal" class="modal-bg" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <h3 style="margin:0;font-size:16px">Warmy API &amp; Speed Configuration</h3>
+        <div style="font-size:12px;color:var(--mute)">Connect your Warmy.io workspace (`api.warmy.io`)</div>
+      </div>
+      <button id="closeApiModalBtn" class="btn btn-sm">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="grid-f">
+        <label class="fld">Warmy API Base URL<input id="mBase" value="https://api.warmy.io"></label>
+        <label class="fld">Workspace Name (label)<input id="mWsName" placeholder="e.g. Kartik's Workspace"></label>
+      </div>
+      <div class="grid-f">
+        <label class="fld">API Key (leave blank to keep existing)<input id="mKey" type="password" placeholder="Paste Warmy Bearer token"></label>
+        <label class="fld">Holder UID (optional)<input id="mHolder" placeholder="e.g. 81072"></label>
+      </div>
+      <div class="grid-f">
+        <label class="fld">Auth Mode
+          <select id="mMode">
+            <option value="bearer">Authorization: Bearer + Holder-Uid</option>
+            <option value="custom">Custom Header + Holder-Uid</option>
+            <option value="session">Session Headers</option>
+          </select>
+        </label>
+        <label class="fld">Max Requests / Min (RPM Wave)<input id="mRpm" type="number" min="5" max="120" value="58"></label>
+      </div>
+      <div class="grid-f">
+        <label class="fld">Concurrency Workers<input id="mConc" type="number" min="1" max="16" value="10"></label>
+        <label class="fld">Add / Update HTTP Method
+          <select id="mAddMethod"><option>PUT</option><option>PATCH</option><option>POST</option></select>
+        </label>
+      </div>
+      <div id="mApiMsg"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="cancelApiModalBtn" class="btn">Cancel</button>
+      <button id="saveApiModalBtn" class="btn btn-gold">Verify &amp; Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Sender Modal (on Seed Lists page) -->
+<div id="addSenderModal" class="modal-bg" hidden>
+  <form id="addSenderForm" class="modal">
+    <div class="modal-head">
+      <div>
+        <h3 style="margin:0;font-size:16px">Add Sender / Domain to Warmy Seed Lists</h3>
+        <div style="font-size:12px;color:var(--mute)">Updates Warmy directly via <code>PUT /api/v2/users_splits/{id}</code></div>
+      </div>
+      <button type="button" id="closeAddSenderBtn" class="btn btn-sm">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="fld">Sender Emails or Domains (one per line)
+        <textarea id="asDomains" rows="4" required placeholder="info@example.com&#10;newdomain.io&#10;brand.com x2"></textarea>
+      </label>
+      <label class="fld">Target Split
+        <select id="asTargetSplit">
+          <option value="auto">Auto-assign to open Warmy splits</option>
+        </select>
+      </label>
+      <div id="asMsg"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" id="cancelAddSenderBtn" class="btn">Cancel</button>
+      <button type="submit" class="btn btn-gold">Add to Warmy</button>
+    </div>
+  </form>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Exact 14 pastel pill & row palettes from WarmyGenerator
+const PALETTES = [
+  {pillBg:'#FCE8B2',pillBorder:'#DFB664',pillText:'#5A3B0D',rowBg:'#FEF6DF'},
+  {pillBg:'#CDEBD7',pillBorder:'#8BC9A0',pillText:'#16522E',rowBg:'#ECF8F0'},
+  {pillBg:'#CFE3FC',pillBorder:'#8FB9F5',pillText:'#184273',rowBg:'#ECF4FE'},
+  {pillBg:'#E1D4FA',pillBorder:'#B79CF0',pillText:'#472B7A',rowBg:'#F2ECFE'},
+  {pillBg:'#F9CEDC',pillBorder:'#E596B0',pillText:'#781D3A',rowBg:'#FDF0F4'},
+  {pillBg:'#FAD8C2',pillBorder:'#E6A781',pillText:'#76340E',rowBg:'#FEF1E8'},
+  {pillBg:'#C7EBE4',pillBorder:'#84C9BC',pillText:'#10544B',rowBg:'#E9F8F5'},
+  {pillBg:'#D7E1FA',pillBorder:'#9EB1EB',pillText:'#263473',rowBg:'#EEF2FC'},
+  {pillBg:'#EAE5B8',pillBorder:'#C7BE78',pillText:'#514A11',rowBg:'#F6F4E0'},
+  {pillBg:'#F6D3C3',pillBorder:'#DF9F84',pillText:'#742C14',rowBg:'#FCF0EA'},
+  {pillBg:'#EFCEEF',pillBorder:'#D294D4',pillText:'#621D65',rowBg:'#FAEEFA'},
+  {pillBg:'#CBE5F8',pillBorder:'#8DC0E4',pillText:'#144966',rowBg:'#EAF5FC'},
+  {pillBg:'#DFEEBE',pillBorder:'#AACD78',pillText:'#375511',rowBg:'#F1F8E4'},
+  {pillBg:'#F2DCBE',pillBorder:'#D3AB7A',pillText:'#603B18',rowBg:'#FAF0E2'}
+];
+
+function domainPalette(dom) {
+  const s = String(dom || '').trim().toLowerCase();
+  let c = 2166136261;
+  for (let i = 0; i < s.length; i++) { c ^= s.charCodeAt(i); c = Math.imul(c, 16777619); }
+  return PALETTES[(c >>> 0) % PALETTES.length];
+}
+
+const ROUTE_META = {
+  'dashboard': { title: 'Dashboard', sub: 'Overview & Recent Activities', path: '/' },
+  'seed-lists': { title: 'Seed Lists', sub: 'Pre-added lists, domains & splits', path: '/seed-lists' },
+  'bulk-download': { title: 'Bulk Seed Download', sub: 'Export seed CSVs & add domains', path: '/bulk-download' },
+  'running-apps': { title: 'Running Apps', sub: 'Live background queues & history', path: '/running-apps' }
+};
+
+let state = {
+  route: 'dashboard',
+  config: {},
+  overview: { lists: [], domains: [], summary: {} },
+  history: { activities: [], batches: [] },
+  rateLimit: { used: 0, limit: 50, free: 50, queued: 0, paused: false, nextQueueSec: 0 },
+  activeJob: null,
+  lastFetchedAt: null,
+  actFilter: 'all',
+  slDevice: 'all',
+  slProv: 'all',
+  slSubTab: 'preadded',
+  slSearch: '',
+  slSelected: new Set(),
+  bdTab: 'preadded',
+  bdProv: 'all',
+  bdDev: 'all',
+  bdSearch: '',
+  bdSelected: new Set(),
+  rowLimit: 150,
+  rafId: 0,
+  debTimer: 0
+};
+
+// LocalStorage index caching (mirrors WarmyGenerator's indexed splits cache)
+const CACHE_KEY = 'warmyGeneratorCache_v1';
+function saveOverviewCache(ov) {
+  try {
+    if (!ov || !Array.isArray(ov.lists) || !ov.lists.length) return;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), overview: ov }));
+  } catch (e) {}
+}
+function loadOverviewCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    if (raw && raw.overview && Array.isArray(raw.overview.lists)) {
+      state.overview = raw.overview;
+      state.lastFetchedAt = raw.ts;
+    }
+  } catch (e) {}
+}
+
+function clientAuthHeaders() {
+  const h = {};
+  try {
+    const k = sessionStorage.getItem('w_key') || localStorage.getItem('w_key');
+    const hu = sessionStorage.getItem('w_holder') || localStorage.getItem('w_holder');
+    const b = sessionStorage.getItem('w_base') || localStorage.getItem('w_base');
+    const m = sessionStorage.getItem('w_mode') || localStorage.getItem('w_mode');
+    if (k) h['X-Warmy-Key'] = k;
+    if (hu != null) h['X-Warmy-Holder'] = hu;
+    if (b) h['X-Warmy-Base'] = b;
+    if (m) h['X-Warmy-Mode'] = m;
+  } catch (e) {}
+  return h;
+}
+
+async function apiJson(path, opts = {}) {
+  const headers = Object.assign({ 'Accept': 'application/json' }, clientAuthHeaders(), opts.headers || {});
+  if (opts.body != null && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const res = await fetch(path, {
+    method: opts.method || (opts.body != null ? 'POST' : 'GET'),
+    headers,
+    body: opts.body != null ? JSON.stringify(opts.body) : undefined
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+// Live Task Timer
+function fmtDur(ms) {
+  const s = Math.max(0, ms) / 1000;
+  if (s < 60) return s.toFixed(2) + 's';
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return m + 'm ' + String(r).padStart(2, '0') + 's';
+}
+function fmtShortEta(sec) {
+  if (!sec || sec <= 0) return '0s';
+  if (sec < 60) return sec + 's';
+  return Math.floor(sec / 60) + 'm ' + String(sec % 60).padStart(2, '0') + 's';
+}
+let tStart = 0, tInt = 0, tDepth = 0;
+function startTimer() {
+  tDepth++;
+  if (tDepth > 1) return;
+  tStart = performance.now();
+  clearInterval(tInt);
+  const tick = () => {
+    const txt = '⏱ ' + fmtDur(performance.now() - tStart);
+    $('pillTimer').textContent = txt;
+    if ($('raJobTimer')) $('raJobTimer').textContent = txt;
+  };
+  tick();
+  tInt = setInterval(tick, 80);
+}
+function stopTimer(ok = true) {
+  if (tDepth > 0) tDepth--;
+  if (tDepth > 0) return 0;
+  clearInterval(tInt);
+  const ms = tStart ? (performance.now() - tStart) : 0;
+  $('pillTimer').textContent = '⏱ ' + fmtDur(ms);
+  $('pillTimer').className = 'stat-pill ' + (ok ? 'mint' : 'rose');
+  return ms;
+}
+
+function flipClockHTML(sec, label) {
+  const m = Math.floor(Math.max(0, sec) / 60);
+  const s = Math.max(0, sec) % 60;
+  const mStr = String(m).padStart(2, '0'), sStr = String(s).padStart(2, '0');
+  return `<span class="flip-lbl">${esc(label)}</span>
+    <div class="flip-unit"><div class="flip-digits"><span class="flip-d">${mStr[0]}</span><span class="flip-d">${mStr[1]}</span></div><span class="flip-sub">MIN</span></div>
+    <span style="font-weight:700;color:var(--soft)">:</span>
+    <div class="flip-unit"><div class="flip-digits"><span class="flip-d">${sStr[0]}</span><span class="flip-d">${sStr[1]}</span></div><span class="flip-sub">SEC</span></div>`;
+}
+
+function fmtDateTime(isoOrTs) {
+  if (!isoOrTs) return '—';
+  const d = new Date(isoOrTs);
+  if (isNaN(d.getTime())) return String(isoOrTs);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const hm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (sameDay) return 'Today, ' + hm;
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + hm;
+}
+
+function navigate(route, push = true) {
+  if (!ROUTE_META[route]) route = 'dashboard';
+  state.route = route;
+  if (push && location.pathname !== ROUTE_META[route].path) {
+    try { history.pushState({}, '', ROUTE_META[route].path); } catch (e) {}
+  }
+  $('sidebar').classList.remove('open');
+  $('mainNav').querySelectorAll('a').forEach(a => a.classList.toggle('active', a.dataset.route === route));
+  Object.keys(ROUTE_META).forEach(r => { $('page-' + r).hidden = r !== route; });
+  $('tbPageName').textContent = ROUTE_META[route].title;
+  $('tbPageSub').textContent = ROUTE_META[route].sub;
+  scheduleRender();
+}
+
+function scheduleRender(delayMs = 0) {
+  clearTimeout(state.debTimer);
+  if (delayMs > 0) { state.debTimer = setTimeout(() => scheduleRender(0), delayMs); return; }
+  if (!state.rafId) {
+    state.rafId = requestAnimationFrame(() => { state.rafId = 0; renderAll(); });
+  }
+}
+
+function matchProviderFilter(prov, tier, name, wanted) {
+  if (!wanted || wanted === 'all') return true;
+  const comb = `${prov} ${tier} ${name}`.toLowerCase();
+  if (wanted === 'gmail_standard') return comb.includes('gmail') && comb.includes('standard');
+  if (wanted === 'gmail_premium') return comb.includes('gmail') && comb.includes('premium');
+  if (wanted === 'google_workspace') return comb.includes('workspace') || comb.includes('gsuite');
+  return comb.includes(wanted.replace('_', ' '));
+}
+
+function getFilteredSlRows(flatRows) {
+  const q = state.slSearch.trim().toLowerCase();
+  return flatRows.filter(r =>
+    (state.slDevice === 'all' || r.device === state.slDevice) &&
+    matchProviderFilter(r.provider, r.tier, r.splitName, state.slProv) &&
+    (!q || r.domain.includes(q) || r.email.includes(q) || String(r.splitId).includes(q) || r.splitName.toLowerCase().includes(q))
+  );
+}
+
+function getFilteredBdRows(flatRows) {
+  const q = state.bdSearch.trim().toLowerCase();
+  return flatRows.filter(r =>
+    (state.bdDev === 'all' || r.device === state.bdDev) &&
+    (state.bdProv === 'all' || matchProviderFilter(r.provider, r.tier, r.splitName, state.bdProv) || r.provider === state.bdProv) &&
+    (!q || r.domain.includes(q) || r.email.includes(q) || String(r.splitId).includes(q) || r.splitName.toLowerCase().includes(q))
+  );
+}
+
+function buildClientSplitCache() {
+  const lists = (state.overview && state.overview.lists) || [];
+  return lists
+    .filter(l => l.sendersLoaded || (l.senders && l.senders.length))
+    .map(l => ({
+      id: l.id,
+      name: l.name,
+      provider: l.provider || '',
+      tier: l.tier || '',
+      device: l.device || 'desktop',
+      updatedAt: l.updatedAt || '',
+      expiredAt: l.expiredAt || '',
+      addedSendersAmount: l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length,
+      capacity: l.capacity,
+      seedsAmount: l.seedsAmount,
+      sendersLoaded: true,
+      senders: (l.senders || []).map(s => ({ id: s.id, email: s.email, domain: s.domain }))
+    }));
+}
+
+// Compute flattened pre-added sender rows (with Seed 01_domain (1).csv naming & copy index!)
+function buildFlattenedRows() {
+  const lists = state.overview.lists || [];
+  const domCopyCount = new Map();
+  const domCopySeq = new Map();
+  const allRows = [];
+
+  // Sort by split ID descending (newest splits first, matching WarmyGenerator screenshot)
+  const sorted = lists.slice().sort((a, b) => (+b.id || 0) - (+a.id || 0));
+  sorted.forEach(l => {
+    (l.senders || []).forEach(s => {
+      domCopyCount.set(s.domain, (domCopyCount.get(s.domain) || 0) + 1);
+    });
+  });
+
+  let seq = 0;
+  sorted.forEach(l => {
+    (l.senders || []).forEach(s => {
+      seq++;
+      const n = (domCopySeq.get(s.domain) || 0) + 1;
+      domCopySeq.set(s.domain, n);
+      const totalForDom = domCopyCount.get(s.domain) || 1;
+      const domSlug = s.domain.split('.')[0];
+      const exportName = `Seed ${String(seq).padStart(2, '0')}_${domSlug} (${n}).csv`;
+      allRows.push({
+        splitId: l.id,
+        splitName: l.name,
+        provider: l.provider || '',
+        tier: l.tier || '',
+        device: l.device || 'desktop',
+        seedsAmount: l.seedsAmount || 0,
+        updatedAt: l.updatedAt || '',
+        senderId: s.id,
+        email: s.email,
+        domain: s.domain,
+        copyNum: n,
+        copyTotal: totalForDom,
+        exportName
+      });
+    });
+  });
+  return allRows;
+}
+
+function parseDomainsSeq(rawText, prefix) {
+  const toks = String(rawText || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
+  const domRx = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+  const entries = [];
+  let last = null;
+  const pfx = (prefix || 'info').trim().replace(/@.*/, '') || 'info';
+  const copyMap = new Map();
+
+  for (let i = 0; i < toks.length; i++) {
+    let t = toks[i], m;
+    if (last && (m = t.match(/^[x×*](\d+)$/))) {
+      const cnt = Math.min(500, Math.max(1, +m[1]));
+      for (let k = 1; k < cnt; k++) {
+        const c = (copyMap.get(last.domain) || 1) + 1;
+        copyMap.set(last.domain, c);
+        entries.push({ domain: last.domain, sender: last.sender, copy: c, explicit: last.explicit });
+      }
+      last = null;
+      continue;
+    }
+    if (last && /^[x×*]$/.test(t) && /^\d+$/.test(toks[i + 1] || '')) {
+      const cnt = Math.min(500, Math.max(1, +toks[++i]));
+      for (let k = 1; k < cnt; k++) {
+        const c = (copyMap.get(last.domain) || 1) + 1;
+        copyMap.set(last.domain, c);
+        entries.push({ domain: last.domain, sender: last.sender, copy: c, explicit: last.explicit });
+      }
+      last = null;
+      continue;
+    }
+    let count = 1;
+    if ((m = t.match(/^((?:[a-z0-9._%+-]+@)?[a-z0-9.-]+?\.[a-z-]{2,}?)[x×*:](\d+)$/))) {
+      t = m[1];
+      count = Math.min(500, Math.max(1, +m[2]));
+    }
+    let explicit = false, senderEmail = '';
+    if (t.includes('@') && !t.startsWith('http')) {
+      const parts = t.split('@');
+      if (parts.length === 2 && parts[0] && domRx.test(parts[1].replace(/\.$/, ''))) {
+        explicit = true;
+        senderEmail = parts[0] + '@' + parts[1].replace(/\.$/, '');
+      }
+    }
+    const dom = t.replace(/^https?:\/\//, '').replace(/^.*@/, '').split('/')[0].replace(/\.$/, '');
+    if (!domRx.test(dom)) { last = null; continue; }
+    const exactSender = explicit ? senderEmail : `${pfx}@${dom}`;
+    for (let k = 0; k < count; k++) {
+      const c = (copyMap.get(dom) || 0) + 1;
+      copyMap.set(dom, c);
+      const obj = { domain: dom, sender: exactSender, copy: c, explicit };
+      entries.push(obj);
+      last = obj;
+    }
+  }
+  return entries;
+}
+
+function renderAll() {
+  const cfg = state.config || {};
+  const lists = state.overview.lists || [];
+  const domains = state.overview.domains || [];
+  const sum = state.overview.summary || {};
+  const rl = state.rateLimit || sum.rateLimit || { used: 0, limit: 50, free: 50, queued: 0, paused: false, nextQueueSec: 0 };
+  const flatRows = buildFlattenedRows();
+
+  // Sidebar & Topbar
+  const wsName = cfg.workspaceName || (cfg.holderUid ? `Workspace #${cfg.holderUid}` : 'Warmy Workspace');
+  $('wsNameSide').textContent = wsName;
+  $('wsIdSide').textContent = cfg.holderUid ? `Workspace #${cfg.holderUid}` : (cfg.hasKey ? 'API Linked' : 'Not linked');
+  $('wsAvatar').textContent = wsName[0].toUpperCase();
+  $('tbWsName').textContent = wsName;
+
+  $('apiConnPill').className = 'api-pill' + (cfg.hasKey ? '' : ' off');
+  $('apiConnTxt').textContent = cfg.hasKey ? 'API Connected' : 'Not Connected';
+  $('logoutSideBtn').hidden = !cfg.hasKey;
+
+  const totalDoms = sum.totalDomains || domains.length || 0;
+  const preAdded = sum.preAddedLists != null ? sum.preAddedLists : lists.filter(l => (l.senders || []).length > 0).length;
+  const totalLists = sum.totalLists || lists.length || 0;
+  const totalSlots = sum.totalSlots || totalLists || 0;
+  const fullSlots = sum.fullSlots != null ? sum.fullSlots : lists.filter(l => (l.senders || []).length >= (l.capacity || 1)).length;
+  const freeSlots = sum.remainingSlots != null ? sum.remainingSlots : Math.max(0, totalSlots - fullSlots);
+  const usedPct = totalSlots > 0 ? Math.round((fullSlots / totalSlots) * 100) : 0;
+
+  $('pillDomLists').textContent = `${totalDoms} domains · ${preAdded} lists`;
+  $('pillFreeSlots').textContent = `${freeSlots} free slots`;
+  $('pillFreeSlots').className = 'stat-pill ' + (freeSlots > 0 ? 'mint' : 'rose');
+  $('pillRpm').textContent = `${rl.used}/${rl.limit} RPM`;
+  $('pillLastFetched').textContent = 'Last fetched: ' + (state.lastFetchedAt ? fmtDateTime(state.lastFetchedAt) : 'Not yet');
+
+  // Active job banner
+  const job = state.activeJob;
+  if (job && job.status === 'running') {
+    $('liveBanner').hidden = false;
+    $('navRunningBadge').hidden = false;
+    const pct = job.total > 0 ? Math.round(job.completed / job.total * 100) : 0;
+    $('liveBannerTitle').textContent = job.title || 'Syncing Warmy Splits';
+    $('liveBannerTag').textContent = `${job.paused ? 'Paused' : 'Running'} · ${job.completed}/${job.total || '?'} (${pct}%)`;
+    $('liveBannerEta').textContent = `ETA ~${fmtShortEta(job.etaSec)} · ⏱ ${fmtDur(job.elapsedMs)}`;
+  } else {
+    $('liveBanner').hidden = true;
+    $('navRunningBadge').hidden = true;
+  }
+
+  // PAGE 1: DASHBOARD
+  if (state.route === 'dashboard') {
+    const failedBatches = (state.history.batches || []).reduce((n, b) => n + (b.failedCount || 0), 0);
+    $('dashKpis').innerHTML = `
+      <div class="kpi">
+        <div class="kpi-top"><span>Total Unique Domains</span><span class="kpi-ic">🌐</span></div>
+        <div class="kpi-val">${totalDoms}</div>
+        <div class="kpi-sub">${preAdded} pre-added · ${(state.history.batches || []).length} batches</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-top"><span>Total Slots</span><span class="kpi-ic">▤</span></div>
+        <div class="kpi-val">${totalSlots} <span class="kpi-chip">${usedPct}% used</span></div>
+        <div class="kpi-sub">Across ${totalLists} active splits</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${usedPct}%"></div></div>
+      </div>
+      <div class="kpi cream">
+        <div class="kpi-top"><span>Full Slots</span><span class="kpi-ic">✓</span></div>
+        <div class="kpi-val" style="color:#8A5A19">${fullSlots}</div>
+        <div class="kpi-sub">${fullSlots} splits at full capacity</div>
+      </div>
+      <div class="kpi mint">
+        <div class="kpi-top"><span>Remaining Slots</span><span class="kpi-ic">✦</span></div>
+        <div class="kpi-val">${freeSlots}</div>
+        <div class="kpi-sub">${freeSlots} open splits available</div>
+      </div>
+      <div class="kpi rose">
+        <div class="kpi-top"><span>Failed Downloads</span><span class="kpi-ic">⚠</span></div>
+        <div class="kpi-val">${failedBatches}</div>
+        <div class="kpi-sub">Retryable from batch view</div>
+      </div>
+    `;
+
+    // Donut + Provider breakdown
+    const provMap = new Map();
+    lists.forEach(l => {
+      const label = [l.provider || 'Warmy', l.tier || '', l.device ? `(${l.device})` : ''].filter(Boolean).join(' ');
+      const cur = provMap.get(label) || { used: 0, cap: 0 };
+      const cap = l.capacity || 1;
+      cur.cap += cap;
+      cur.used += Math.min(cap, (l.senders || []).length);
+      provMap.set(label, cur);
+    });
+    const r = 42, circ = 2 * Math.PI * r, dash = (usedPct / 100) * circ;
+    const provHtml = [...provMap.entries()].map(([lbl, v]) => {
+      const p = v.cap > 0 ? Math.round(v.used / v.cap * 100) : 0;
+      const free = Math.max(0, v.cap - v.used);
+      return `<div style="flex:1">
+        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px">
+          <b>${esc(lbl)}</b>
+          <span>${v.used}/${v.cap} · <b style="color:${free ? 'var(--mint-ink)' : 'var(--rose-ink)'}">${free} free</b></span>
+        </div>
+        <div class="bar-track" style="height:8px"><div class="bar-fill" style="width:${p}%"></div></div>
+      </div>`;
+    }).join('') || '<span style="color:var(--mute);font-size:13px">Sync Warmy splits to visualize capacity per provider.</span>';
+
+    $('capBreakdown').innerHTML = lists.length ? `
+      <div style="display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+        <div style="position:relative;width:110px;height:110px;flex-shrink:0">
+          <svg viewBox="0 0 110 110" width="110" height="110">
+            <circle cx="55" cy="55" r="${r}" fill="none" stroke="#EFEAE0" stroke-width="11"/>
+            <circle cx="55" cy="55" r="${r}" fill="none" stroke="#C3A276" stroke-width="11" stroke-dasharray="${dash} ${circ}" transform="rotate(-90 55 55)" stroke-linecap="round"/>
+          </svg>
+          <div style="position:absolute;inset:0;display:grid;place-items:center;text-align:center">
+            <div><div style="font-size:18px;font-weight:700">${usedPct}%</div><div style="font-size:11px;color:var(--mute)">Used</div></div>
+          </div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;gap:12px">${provHtml}</div>
+      </div>` : '<div style="color:var(--mute);font-size:13px;padding:18px 0">Sync Warmy splits to visualize capacity per provider.</div>';
+
+    // Batch Chart
+    const batches = state.history.batches || [];
+    const totalCsvs = batches.reduce((n, b) => n + (b.csvCount || 0), 0);
+    const totalUniqueSeeds = batches.reduce((n, b) => n + (b.uniqueSeeds || 0), 0);
+    $('volSub').textContent = `${totalCsvs} CSVs exported · ${totalUniqueSeeds.toLocaleString()} unique seeds`;
+    $('volTotalBadge').textContent = String(totalCsvs);
+    if (batches.length) {
+      const maxC = Math.max(1, ...batches.map(b => b.csvCount || 1));
+      $('batchChartArea').innerHTML = `<div style="display:flex;align-items:flex-end;gap:10px;width:100%;height:110px;padding-top:14px">` +
+        batches.slice(0, 8).reverse().map(b => {
+          const h = Math.max(12, Math.round(((b.csvCount || 1) / maxC) * 78));
+          return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+            <span style="font-size:11px;font-weight:700">${b.csvCount}</span>
+            <div style="width:100%;max-width:34px;height:${h}px;background:var(--gold);border-radius:6px 6px 2px 2px"></div>
+            <span style="font-size:10px;color:var(--mute)">${fmtDur(b.durationMs || 0)}</span>
+          </div>`;
+        }).join('') + `</div>`;
+    } else {
+      $('batchChartArea').textContent = 'Run your first bulk download to see batch volume charts.';
+    }
+
+    // Recent Batches
+    $('recentBatchesBox').innerHTML = batches.length ? batches.slice(0, 4).map(b => `
+      <div class="act-item">
+        <span class="act-tag done">BATCH</span>
+        <div style="flex:1">
+          <div style="font-weight:600;font-size:13px">${esc(b.title)}</div>
+          <div style="font-size:12px;color:var(--mute)">${b.csvCount} CSV(s) · ${b.uniqueSeeds} seeds · ${fmtDur(b.durationMs || 0)}</div>
+        </div>
+        <a href="/api/batches/${esc(b.id)}/download" class="btn btn-gold btn-sm">⇩ Download</a>
+      </div>`).join('') : `
+      <div style="background:#FAF8F3;border:1px solid var(--line);border-radius:12px;padding:24px;text-align:center">
+        <div style="font-weight:600;margin-bottom:4px">No download batches yet</div>
+        <div style="font-size:12px;color:var(--mute);margin-bottom:12px">Download pre-added domains on Bulk Seed Download to create your first ZIP.</div>
+        <button onclick="navigate('bulk-download')" class="btn btn-gold">Start Bulk Download</button>
+      </div>`;
+
+    // Warmy API Status
+    $('apiHostLbl').textContent = (cfg.baseUrl || 'https://api.warmy.io').replace(/^https?:\/\//, '');
+    $('apiStatusRows').innerHTML = `
+      <div class="kv-row"><span class="kv-k">API Key Source</span><span class="kv-v">${cfg.hasKey ? 'data/config.json' : 'Not set'}</span></div>
+      <div class="kv-row"><span class="kv-k">API Key</span><span class="kv-v">${esc(cfg.keyPreview || 'Not configured')}</span></div>
+      <div class="kv-row"><span class="kv-k">Workspace</span><span class="kv-v">${esc(wsName)}</span></div>
+      <div class="kv-row"><span class="kv-k">Active Splits</span><span class="kv-v">${totalLists}</span></div>
+      <div class="kv-row"><span class="kv-k">Remaining Slots</span><span class="kv-v" style="color:${freeSlots ? 'var(--mint-ink)' : 'var(--rose-ink)'}">${freeSlots} / ${totalSlots} free</span></div>
+    `;
+
+    // Recent Activities
+    const acts = (state.history.activities || []).filter(a => state.actFilter === 'all' || a.type === state.actFilter);
+    $('recentActList').innerHTML = acts.length ? acts.slice(0, 15).map(a => `
+      <div class="act-item">
+        <span class="act-tag ${a.status === 'done' ? 'done' : ''}">${esc(a.type)}</span>
+        <span class="badge" style="font-size:11px;font-weight:600;color:var(--mute)">${esc(a.status)}</span>
+        <div style="flex:1;min-width:200px">
+          <b style="font-size:13px">${esc(a.title)}</b>
+          <span style="font-size:12px;color:var(--mute);margin-left:8px">${esc(a.subtitle)}</span>
+        </div>
+        <span style="font-size:12px;color:var(--mute)">${a.domainsCount || 0} domains</span>
+        <span style="font-size:12px;font-weight:600;font-family:ui-monospace,Menlo,Consolas,monospace">⏱ ${fmtDur(a.durationMs || 0)}</span>
+        <span style="font-size:12px;color:var(--mute)">${fmtDateTime(a.createdAtUtc)}</span>
+      </div>`).join('') : '<div style="font-size:13px;color:var(--mute);padding:16px 0">Recent activities will appear here once you download seeds, add domains, sync splits, or delete entries.</div>';
+  }
+
+  // PAGE 2: SEED LISTS
+  if (state.route === 'seed-lists') {
+    const filteredRows = getFilteredSlRows(flatRows);
+    const syncRunning = job && job.status === 'running' && job.type === 'sync';
+    const dlRunning = job && job.status === 'running' && job.type === 'download';
+    $('slSyncBtn').disabled = !!(syncRunning || dlRunning);
+    $('slSyncBtn').textContent = syncRunning ? `⟳ Syncing (${job.completed}/${job.total})` : '⟳ Sync Now';
+    $('slStopBtn').hidden = !syncRunning;
+    $('slDeleteAllBtn').textContent = `Delete All (${flatRows.length})`;
+    $('slDownloadAllBtn').disabled = !!dlRunning;
+    $('slDownloadAllBtn').textContent = dlRunning
+      ? `⇩ Downloading (${job.completed}/${job.total})`
+      : `⇩ Download All (${filteredRows.length})`;
+
+    if (syncRunning || dlRunning) {
+      $('slWaveCard').hidden = false;
+      $('slWaveRpm').textContent = `${rl.used}/${rl.limit} req/min`;
+      $('slWaveCount').textContent = `${job.completed}/${job.total} ${dlRunning ? 'downloaded' : 'synced'}`;
+      $('slWaveEta').textContent = `ETA: ${fmtShortEta(job.etaSec)}`;
+      $('slWaveMsg').textContent = job.phase;
+      $('slWaveBar').style.width = (job.total > 0 ? Math.round(job.completed / job.total * 100) : 0) + '%';
+      $('slFlipClock').innerHTML = flipClockHTML(rl.nextQueueSec || job.nextWaveSec || 0, 'NEXT WAVE IN');
+    } else {
+      $('slWaveCard').hidden = true;
+    }
+
+    const matchProv = (prov, tier, name) => matchProviderFilter(prov, tier, name, state.slProv);
+    const q = state.slSearch.trim().toLowerCase();
+
+    const domSetFiltered = new Set(filteredRows.map(r => r.domain));
+    const totalSeedsAll = lists.reduce((n, l) => n + (l.seedsAmount || 0), 0);
+    const tabs = $('slSubTabs').querySelectorAll('button');
+    tabs[0].textContent = `Pre-Added Lists (${filteredRows.length})`;
+    tabs[1].textContent = `Total Domains (${domSetFiltered.size})`;
+    tabs[2].textContent = `Warmy Splits (${lists.length})`;
+    tabs.forEach(b => b.classList.toggle('active', b.dataset.st === state.slSubTab));
+    $('slSummaryTxt').textContent = `${totalDoms} unique domains · ${totalSeedsAll.toLocaleString()} total seeds across ${lists.length} splits`;
+
+    if (state.slSubTab === 'preadded') {
+      $('slThead').innerHTML = `<tr><th style="width:36px"><input type="checkbox" id="slChkAll"></th><th>Sender</th><th>Domain &amp; Copy</th><th>Warmy Split</th><th>Export Name</th><th>Seeds</th><th>Last Updated</th><th style="text-align:right">Action</th></tr>`;
+      const sliced = filteredRows.slice(0, state.rowLimit);
+      $('slTbody').innerHTML = sliced.map(r => {
+        const pal = domainPalette(r.domain);
+        const key = `${r.splitId}::${r.email}`;
+        return `<tr style="background:${pal.rowBg}">
+          <td><input type="checkbox" data-sl-chk="${esc(key)}" ${state.slSelected.has(key) ? 'checked' : ''}></td>
+          <td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(r.email)}</td>
+          <td><span class="dom-pill" style="background:${pal.pillBg};border-color:${pal.pillBorder};color:${pal.pillText}">${esc(r.domain)}</span><span class="copy-pill">#${r.copyNum} of ${r.copyTotal}</span></td>
+          <td style="font-size:12px;color:var(--mute)"><b>#${esc(r.splitId)}</b> · ${esc(r.splitName)} (${esc(r.device)})</td>
+          <td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(r.exportName)}</td>
+          <td><b>${r.seedsAmount || '—'}</b></td>
+          <td style="font-size:12px;color:var(--mute)">${fmtDateTime(r.updatedAt)}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <button class="btn btn-sm" data-dl-split="${esc(r.splitId)}" data-dl-dom="${esc(r.domain)}">⇩ Download CSV</button>
+            <button class="btn btn-danger btn-sm" data-del-one="${esc(r.splitId)}" data-del-id="${esc(r.senderId == null ? '' : r.senderId)}" data-del-email="${esc(r.email)}" title="Delete ${esc(r.email)} from Warmy split #${esc(r.splitId)}">🗑</button>
+          </td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="8" style="text-align:center;color:var(--mute);padding:26px">No pre-added senders found. Click Sync Now or + Add sender.</td></tr>`;
+    } else if (state.slSubTab === 'domains') {
+      $('slThead').innerHTML = `<tr><th>Domain</th><th>Times Added</th><th>Senders</th><th>Warmy Splits</th><th style="text-align:right">Action</th></tr>`;
+      const byD = new Map();
+      filteredRows.forEach(r => { if (!byD.has(r.domain)) byD.set(r.domain, []); byD.get(r.domain).push(r); });
+      $('slTbody').innerHTML = [...byD.entries()].map(([dom, arr]) => {
+        const pal = domainPalette(dom);
+        const uniqS = [...new Set(arr.map(x => x.email))];
+        return `<tr style="background:${pal.rowBg}">
+          <td><span class="dom-pill" style="background:${pal.pillBg};border-color:${pal.pillBorder};color:${pal.pillText}">${esc(dom)}</span></td>
+          <td><span class="copy-pill">${arr.length} ${arr.length === 1 ? 'time' : 'times'}</span></td>
+          <td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(uniqS.join(', '))}</td>
+          <td style="font-size:12px;color:var(--mute)">${arr.map(x => '#' + x.splitId).join(', ')}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <button class="btn btn-sm" data-dl-dom-all="${esc(dom)}">⇩ Download CSV</button>
+            <button class="btn btn-danger btn-sm" data-del-dom="${esc(dom)}">Delete Domain</button>
+          </td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="5" style="text-align:center;color:var(--mute);padding:26px">No domains found.</td></tr>`;
+    } else {
+      $('slThead').innerHTML = `<tr><th>Split ID</th><th>Name</th><th>Device</th><th>Capacity</th><th>Sender</th><th>Seeds</th><th style="text-align:right">Action</th></tr>`;
+      const filteredSplits = lists.filter(l =>
+        (state.slDevice === 'all' || l.device === state.slDevice) &&
+        matchProv(l.provider, l.tier, l.name) &&
+        (!q || String(l.id).includes(q) || l.name.toLowerCase().includes(q) || (l.senders || []).some(s => s.email.includes(q)))
+      ).slice(0, state.rowLimit);
+      $('slTbody').innerHTML = filteredSplits.map(l => {
+        const cap = l.capacity || 1;
+        const used = (l.senders || []).length;
+        const isFull = used >= cap;
+        return `<tr>
+          <td><b>#${esc(l.id)}</b></td>
+          <td>${esc(l.name)}</td>
+          <td>${esc(l.device)}</td>
+          <td><span class="stat-pill ${isFull ? 'rose' : 'mint'}">${used}/${cap} ${isFull ? 'Full' : 'Open'}</span></td>
+          <td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc((l.senders || []).map(s => s.email).join(', ') || '—')}</td>
+          <td>${l.seedsAmount || '—'}</td>
+          <td style="text-align:right"><button class="btn btn-sm" data-dl-split="${esc(l.id)}">⇩ Download CSV</button></td>
+        </tr>`;
+      }).join('');
+    }
+  }
+
+  // PAGE 3: BULK SEED DOWNLOAD
+  if (state.route === 'bulk-download') {
+    const btns = $('bdMainTabs').querySelectorAll('button');
+    btns[0].textContent = `⇩ Pre-Added Seed Downloads (${flatRows.length})`;
+    btns[0].classList.toggle('active', state.bdTab === 'preadded');
+    btns[1].classList.toggle('active', state.bdTab === 'add');
+    $('bdTabPreadded').hidden = state.bdTab !== 'preadded';
+    $('bdTabAdd').hidden = state.bdTab !== 'add';
+
+    if (state.bdTab === 'preadded') {
+      const rows = getFilteredBdRows(flatRows);
+      const dlRunning = job && job.status === 'running' && job.type === 'download';
+      $('bdShowingPill').textContent = dlRunning
+        ? `${job.completed}/${job.total} fetched · ETA ${fmtShortEta(job.etaSec)}`
+        : `${rows.length} showing`;
+      $('bdDlAllBtn').disabled = !!dlRunning;
+      $('bdDlAllBtn').textContent = dlRunning
+        ? `⇩ Downloading (${job.completed}/${job.total})...`
+        : (state.bdSelected.size
+          ? `⇩ Download Selected (${state.bdSelected.size})`
+          : `⇩ Download All Pre-Added (${rows.length})`);
+      $('bdTbody').innerHTML = rows.slice(0, state.rowLimit).map(r => {
+        const pal = domainPalette(r.domain);
+        const key = `${r.splitId}::${r.email}`;
+        return `<tr style="background:${pal.rowBg}">
+          <td><input type="checkbox" data-bd-chk="${esc(key)}" ${state.bdSelected.has(key) ? 'checked' : ''}></td>
+          <td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(r.email)}</td>
+          <td><span class="dom-pill" style="background:${pal.pillBg};border-color:${pal.pillBorder};color:${pal.pillText}">${esc(r.domain)}</span><span class="copy-pill">#${r.copyNum}/${r.copyTotal}</span></td>
+          <td style="font-size:12px;color:var(--mute)">#${esc(r.splitId)} · ${esc(r.splitName)} (${esc(r.device)})</td>
+          <td style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">${esc(r.exportName)}</td>
+          <td><b>${r.seedsAmount || '—'}</b></td>
+          <td style="font-size:12px;color:var(--mute)">${fmtDateTime(r.updatedAt)}</td>
+          <td style="text-align:right"><button class="btn btn-gold btn-sm" data-dl-split="${esc(r.splitId)}" data-dl-dom="${esc(r.domain)}">⇩ CSV</button></td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="8" style="text-align:center;color:var(--mute);padding:26px">No pre-added domains match your filter.</td></tr>`;
+    } else {
+      // Empty Seed Space & Add Queue preview
+      const fProv = ($('addProvFilter').value || '').toLowerCase();
+      const fTier = ($('addTierFilter').value || '').toLowerCase();
+      const fDev = ($('addDevFilter').value || '').toLowerCase();
+      const openSplits = lists
+        .slice()
+        .sort((a, b) => (+b.id || 0) - (+a.id || 0))
+        .filter(l => {
+          if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
+          const used = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
+          if (used >= (l.capacity || 1)) return false;
+          if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return false;
+          if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return false;
+          if (fDev && (l.device || '').toLowerCase() !== fDev) return false;
+          return true;
+        });
+      $('emptySpaceCards').innerHTML = `
+        <div class="kpi mint"><div class="kpi-top"><span>Empty Seed Slots</span></div><div class="kpi-val">${freeSlots}</div></div>
+        <div class="kpi"><div class="kpi-top"><span>Open Splits</span></div><div class="kpi-val">${openSplits.length} <small style="font-size:13px;color:var(--mute)">/ ${totalLists}</small></div></div>
+        <div class="kpi cream"><div class="kpi-top"><span>Full Splits</span></div><div class="kpi-val" style="color:#8A5A19">${fullSlots}</div></div>
+        <div class="kpi"><div class="kpi-top"><span>Used / Capacity</span><span class="kpi-chip">${usedPct}%</span></div><div class="kpi-val">${fullSlots} <small style="font-size:13px;color:var(--mute)">/ ${totalSlots}</small></div><div class="bar-track"><div class="bar-fill" style="width:${usedPct}%"></div></div></div>
+      `;
+      $('emptySpaceBreakdown').textContent = `Open slots ready for auto-assignment: ${freeSlots} (${openSplits.length}/${totalLists} splits open)`;
+
+      const ts = $('addTargetSplit'), curTs = ts.value;
+      ts.innerHTML = `<option value="auto">Auto-assign to open splits (${freeSlots} slots free)</option>` +
+        lists.map(l => `<option value="${esc(l.id)}">#${esc(l.id)} · ${esc(l.name)} (${esc(l.device)}) — ${(l.senders || []).length}/${l.capacity || 1}</option>`).join('');
+      if ([...ts.options].some(o => o.value === curTs)) ts.value = curTs;
+
+      const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value);
+      const uniqDoms = new Set(entries.map(e => e.domain)).size;
+      $('addQueuedCount').textContent = `${entries.length} queued`;
+      $('seqQueueHeader').textContent = `Given Sequence Queue (${entries.length} total across ${uniqDoms} unique domains)`;
+      $('toAddLbl').textContent = `To Add: ${entries.length}`;
+      $('submitAddDomainsBtn').textContent = `Add Domains to Warmy (${entries.length})`;
+      $('submitAddDomainsBtn').disabled = entries.length === 0;
+
+      if (entries.length) {
+        $('seqQueueList').innerHTML = entries.slice(0, 150).map((e, i) => {
+          const pal = domainPalette(e.domain);
+          const targetSplit = ts.value === 'auto' ? openSplits[i] : lists.find(l => l.id === ts.value);
+          const targetTxt = targetSplit ? `→ Split #${targetSplit.id}` : '→ (No open split)';
+          return `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)">
+            <span><b>${i + 1}.</b> <span class="dom-pill" style="background:${pal.pillBg};border-color:${pal.pillBorder};color:${pal.pillText};padding:1px 8px">${esc(e.sender)}</span></span>
+            <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px">${esc(targetTxt)}</span>
+          </div>`;
+        }).join('');
+      } else {
+        $('seqQueueList').innerHTML = 'Paste domains or sender emails on the left (supports <code>domain.com x5</code>) to preview the exact adding sequence.';
+      }
+    }
+  }
+
+  // PAGE 4: RUNNING APPS
+  if (state.route === 'running-apps') {
+    const running = job && job.status === 'running';
+    $('raActivePill').textContent = running ? '● 1 Active in Background' : 'Idle';
+    $('raActivePill').className = 'stat-pill ' + (running ? 'rose' : 'mint');
+    $('raJobCard').hidden = !running;
+    if (running) {
+      $('raJobTitle').textContent = '● ' + (job.title || 'Running Task');
+      $('raJobEta').textContent = 'ETA: ' + fmtShortEta(job.etaSec);
+      $('raJobBar').style.width = (job.total > 0 ? Math.round(job.completed / job.total * 100) : 0) + '%';
+      $('raJobSub').textContent = `${job.completed} / ${job.total} splits indexed into localStorage · ${job.apiReqs || 0} API reqs${job.paused ? ' · ' + job.phase : ''}`;
+    }
+    $('raWaveDesc').textContent = rl.paused
+      ? `Rate limit reached (${rl.used}/${rl.limit} req/min) — waiting for next wave`
+      : `Fetching wave active — counting requests toward ${rl.limit} req/min limit`;
+    $('raWaveStats').textContent = `${rl.used} / ${rl.limit} req/min used · ${rl.free} slots free · ${rl.queued || 0} queued`;
+    $('raFlipClock').innerHTML = flipClockHTML(rl.nextQueueSec || (job ? job.nextWaveSec : 0) || 0, rl.paused ? 'NEXT START IN' : 'WAVE ACTIVE');
+
+    const acts = state.history.activities || [];
+    $('raActionsList').innerHTML = acts.length ? acts.slice(0, 20).map(a => `
+      <div class="act-item">
+        <span class="act-tag ${a.status === 'done' ? 'done' : ''}">${esc(a.type)}</span>
+        <div style="flex:1"><b>${esc(a.title)}</b> <span style="font-size:12px;color:var(--mute);margin-left:8px">${esc(a.subtitle)}</span></div>
+        <span style="font-size:12px;font-weight:600;font-family:ui-monospace,Menlo,Consolas,monospace">⏱ ${fmtDur(a.durationMs || 0)}</span>
+        <span style="font-size:12px;color:var(--mute)">${fmtDateTime(a.createdAtUtc)}</span>
+      </div>`).join('') : '<div style="font-size:13px;color:var(--mute)">No recent actions yet.</div>';
+
+    const batches = state.history.batches || [];
+    $('raBatchesHeader').textContent = `Download Batches (${batches.length})`;
+    $('raBatchesList').innerHTML = batches.length ? batches.map(b => `
+      <div class="act-item">
+        <span class="act-tag done">ZIP/CSV</span>
+        <div style="flex:1"><b>${esc(b.title)}</b> <span style="font-size:12px;color:var(--mute);margin-left:8px">${b.csvCount} CSV(s) · ${b.uniqueSeeds} unique seeds · ⏱ ${fmtDur(b.durationMs || 0)}</span></div>
+        <a href="/api/batches/${esc(b.id)}/download" class="btn btn-gold btn-sm">⇩ Download</a>
+      </div>`).join('') : '<div style="text-align:center;color:var(--mute);padding:20px;font-size:13px">No batch runs recorded yet. Completed and running bulk downloads appear here automatically.</div>';
+  }
+}
+
+async function runTrackedJob(startPath, payload) {
+  if (!state.config.hasKey && !clientAuthHeaders()['X-Warmy-Key']) {
+    openApiModal();
+    throw new Error('Connect your Warmy API key first.');
+  }
+  startTimer();
+  let ok = false;
+  try {
+    let startRes;
+    try {
+      startRes = await apiJson(startPath, { method: 'POST', body: payload });
+    } catch (firstErr) {
+      if (!/Unknown API route|404/i.test(firstErr.message)) throw firstErr;
+      if (startPath.endsWith('/sync')) {
+        const extra = (payload && payload.extraIds || []).join(',');
+        const ov = await apiJson('/api/warmy/overview' + (extra ? '?extraIds=' + encodeURIComponent(extra) : ''));
+        state.overview = ov;
+        state.lastFetchedAt = Date.now();
+        saveOverviewCache(ov);
+        if (ov.history) state.history = ov.history;
+        scheduleRender();
+        ok = true;
+        return { status: 'done', overview: ov };
+      }
+      if (startPath.endsWith('/add')) {
+        const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: payload });
+        if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); }
+        if (res.history) state.history = res.history;
+        scheduleRender();
+        ok = true;
+        return { status: 'done', result: res, overview: res.overview };
+      }
+      if (startPath.endsWith('/remove')) {
+        const res = await apiJson('/api/warmy/domains/remove', { method: 'POST', body: payload });
+        if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); }
+        if (res.history) state.history = res.history;
+        scheduleRender();
+        ok = true;
+        return { status: 'done', result: res, overview: res.overview };
+      }
+      throw firstErr;
+    }
+    if (!startRes.jobId) {
+      ok = true;
+      return startRes;
+    }
+    const jid = startRes.jobId;
+    let lastSig = '';
+    while (true) {
+      const job = await apiJson('/api/jobs/' + jid);
+      state.activeJob = job;
+      if (job.rateLimit) state.rateLimit = job.rateLimit;
+      if (job.overview) {
+        const sig = (job.overview.lists || []).map(l => `${l.id}:${l.connectedCount}:${l.sendersLoaded}`).join('|');
+        if (sig !== lastSig) {
+          lastSig = sig;
+          state.overview = job.overview;
+          state.lastFetchedAt = Date.now();
+          saveOverviewCache(job.overview);
+        }
+        if (job.overview.history) state.history = job.overview.history;
+      }
+      scheduleRender();
+      if (job.status === 'done') { ok = true; return job; }
+      if (job.status === 'cancelled') { ok = true; return job; }
+      if (job.status === 'error') throw new Error(job.error || 'Operation failed');
+      await sleep(220);
+    }
+  } finally {
+    stopTimer(ok);
+    setTimeout(() => { state.activeJob = null; scheduleRender(); }, 400);
+  }
+}
+
+async function syncSplits(splitIds = [], forceFull = false) {
+  if (!state.config.hasKey && !clientAuthHeaders()['X-Warmy-Key']) {
+    openApiModal();
+    return;
+  }
+  $('tbRefreshBtn').disabled = true;
+  try {
+    await runTrackedJob('/api/jobs/sync', { splitIds, forceFull, cachedLists: buildClientSplitCache() });
+    const h = await apiJson('/api/history').catch(() => null);
+    if (h) state.history = h;
+    scheduleRender();
+  } catch (e) {
+    alert('Sync failed: ' + e.message);
+  } finally {
+    $('tbRefreshBtn').disabled = false;
+  }
+}
+
+function saveDownloadBlob(blob, fallbackName, dispHeader) {
+  const m = (dispHeader || '').match(/filename="([^"]+)"/);
+  const filename = m ? m[1] : (fallbackName || 'warmy-seeds.zip');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 1500);
+}
+
+async function directDownloadSeeds(splitIds, domains, format) {
+  startTimer();
+  let ok = false;
+  try {
+    const res = await fetch('/api/warmy/seeds/download', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, clientAuthHeaders()),
+      body: JSON.stringify({
+        splitIds: splitIds || [],
+        domains: domains || [],
+        format: format || 'zip',
+        forceRefresh: $('bdUseCacheChk') ? !$('bdUseCacheChk').checked : false,
+        cachedLists: buildClientSplitCache()
+      })
+    });
+    if (!res.ok) {
+      const e = await res.json().catch(() => ({}));
+      throw new Error(e.error || ('HTTP ' + res.status));
+    }
+    const blob = await res.blob();
+    saveDownloadBlob(blob, format === 'zip' ? 'warmy-seeds.zip' : 'warmy-seeds.csv', res.headers.get('Content-Disposition'));
+    ok = true;
+    const h = await apiJson('/api/history').catch(() => null);
+    if (h) state.history = h;
+    scheduleRender();
+  } catch (e) {
+    alert('Download failed: ' + e.message);
+  } finally {
+    stopTimer(ok);
+  }
+}
+
+async function downloadSeeds(splitIds, domains, format) {
+  if (!state.config.hasKey && !clientAuthHeaders()['X-Warmy-Key']) {
+    openApiModal();
+    return;
+  }
+  const ids = splitIds || [];
+  const doms = domains || [];
+  const fmt = format || 'zip';
+  if (ids.length === 1) {
+    return directDownloadSeeds(ids, doms, fmt);
+  }
+  try {
+    const job = await runTrackedJob('/api/jobs/download', {
+      splitIds: ids,
+      domains: doms,
+      format: fmt,
+      forceRefresh: $('bdUseCacheChk') ? !$('bdUseCacheChk').checked : false,
+      cachedLists: buildClientSplitCache()
+    });
+    if (job && job.status === 'cancelled') return;
+    const r = (job && job.result) || {};
+    if (r.batchId) {
+      const res = await fetch('/api/batches/' + encodeURIComponent(r.batchId) + '/download', {
+        headers: clientAuthHeaders()
+      });
+      if (!res.ok) throw new Error('Batch download HTTP ' + res.status);
+      const blob = await res.blob();
+      saveDownloadBlob(blob, r.fileName || (fmt === 'zip' ? 'warmy-seeds.zip' : 'warmy-seeds.csv'), res.headers.get('Content-Disposition'));
+      const h = await apiJson('/api/history').catch(() => null);
+      if (h) state.history = h;
+      scheduleRender();
+      if (r.failedCount > 0) {
+        const errArr = r.failedErrors || r.errors || [];
+        const extra = errArr.length ? ('\n' + errArr.slice(0, 3).join('\n')) : '';
+        alert(`Downloaded ${r.fileCount || 0} file(s) with ${r.uniqueSeeds || 0} unique seed(s).\n${r.failedCount} split(s) failed and were skipped.${extra}`);
+      }
+      return;
+    }
+    if (r.directDownload) return directDownloadSeeds(ids, doms, fmt);
+  } catch (e) {
+    if (/Unknown API route|404/i.test(e.message)) {
+      return directDownloadSeeds(ids, doms, fmt);
+    }
+    alert('Download failed: ' + e.message);
+  }
+}
+
+function openApiModal() {
+  const c = state.config || {};
+  $('mBase').value = c.baseUrl || 'https://api.warmy.io';
+  $('mWsName').value = c.workspaceName || '';
+  $('mKey').value = '';
+  $('mHolder').value = c.holderUid || '';
+  $('mMode').value = c.mode || 'bearer';
+  $('mRpm').value = c.rpmLimit || 58;
+  $('mConc').value = c.concurrency || 10;
+  $('mAddMethod').value = c.addMethod || 'PUT';
+  $('mApiMsg').innerHTML = '';
+  $('apiModal').hidden = false;
+}
+
+// Event Listeners
+$('mobMenuBtn').onclick = () => $('sidebar').classList.toggle('open');
+document.addEventListener('click', e => {
+  const link = e.target.closest('a[data-route]');
+  if (link) { e.preventDefault(); navigate(link.dataset.route); }
+});
+window.addEventListener('popstate', () => {
+  const p = location.pathname.replace(/^\//, '');
+  navigate(ROUTE_META[p] ? p : 'dashboard', false);
+});
+
+$('tbRefreshBtn').onclick = $('slSyncBtn').onclick = $('bdSyncBtn').onclick = () => syncSplits([]);
+$('liveGoRunningBtn').onclick = () => navigate('running-apps');
+$('liveStopBtn').onclick = $('slStopBtn').onclick = $('raStopBtn').onclick = async () => {
+  if (state.activeJob) await apiJson('/api/jobs/cancel/' + state.activeJob.id, { method: 'POST' }).catch(() => {});
+};
+
+$('openApiModalBtn').onclick = $('cfgApiDashBtn').onclick = openApiModal;
+$('closeApiModalBtn').onclick = $('cancelApiModalBtn').onclick = () => { $('apiModal').hidden = true; };
+$('saveApiModalBtn').onclick = async () => {
+  const msg = $('mApiMsg');
+  msg.innerHTML = '<div style="font-size:12px;color:var(--mute)">Verifying with Warmy API…</div>';
+  const payload = {
+    baseUrl: $('mBase').value.trim(),
+    workspaceName: $('mWsName').value.trim(),
+    holderUid: $('mHolder').value.trim(),
+    mode: $('mMode').value,
+    rpmLimit: +$('mRpm').value || 58,
+    concurrency: +$('mConc').value || 10,
+    addMethod: $('mAddMethod').value,
+    remMethod: $('mAddMethod').value,
+    verify: true,
+    persist: true
+  };
+  const key = $('mKey').value.trim();
+  if (key) payload.apiKey = key;
+  try {
+    const cfg = await apiJson('/api/config', { method: 'POST', body: payload });
+    state.config = cfg;
+    if (key) { try { localStorage.setItem('w_key', key); localStorage.setItem('w_holder', payload.holderUid); } catch (e) {} }
+    msg.innerHTML = '<div class="ok-box">Connected &amp; verified with Warmy!</div>';
+    setTimeout(() => { $('apiModal').hidden = true; syncSplits([]); }, 400);
+  } catch (e) {
+    msg.innerHTML = `<div class="err-box">${esc(e.message)}</div>`;
+  }
+};
+
+$('testApiBtn').onclick = async () => {
+  const m = $('testApiMsg');
+  m.innerHTML = '<span style="color:var(--mute)">Testing Warmy API…</span>';
+  try {
+    await apiJson('/api/config', { method: 'POST', body: { verify: true, persist: false } });
+    m.innerHTML = '<span style="color:var(--mint-ink);font-weight:600">✓ Connection verified (HTTP 200)</span>';
+  } catch (e) {
+    m.innerHTML = `<span style="color:var(--rose-ink)">✕ ${esc(e.message)}</span>`;
+  }
+};
+
+$('logoutSideBtn').onclick = async () => {
+  if (!confirm('Disconnect Warmy API key from this workspace?')) return;
+  try { localStorage.removeItem('w_key'); localStorage.removeItem(CACHE_KEY); } catch (e) {}
+  await apiJson('/api/logout', { method: 'POST' }).catch(() => {});
+  state.config = { ...state.config, hasKey: false, keyPreview: '' };
+  state.overview = { lists: [], domains: [], summary: {} };
+  scheduleRender();
+};
+
+$('actFilters').onclick = e => {
+  const b = e.target.closest('[data-af]'); if (!b) return;
+  state.actFilter = b.dataset.af;
+  $('actFilters').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  scheduleRender();
+};
+
+// Seed Lists controls
+$('slDeviceSeg').onclick = e => {
+  const b = e.target.closest('[data-dev]'); if (!b) return;
+  state.slDevice = b.dataset.dev;
+  $('slDeviceSeg').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  scheduleRender();
+};
+$('slProvBar').onclick = e => {
+  const b = e.target.closest('[data-prov]'); if (!b) return;
+  state.slProv = b.dataset.prov;
+  $('slProvBar').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  scheduleRender();
+};
+$('slSubTabs').onclick = e => {
+  const b = e.target.closest('[data-st]'); if (!b) return;
+  state.slSubTab = b.dataset.st;
+  scheduleRender();
+};
+$('slSearch').oninput = e => { state.slSearch = e.target.value; scheduleRender(100); };
+
+$('slTbody').onclick = e => {
+  const dlSplit = e.target.closest('[data-dl-split]');
+  if (dlSplit) { downloadSeeds([dlSplit.dataset.dlSplit], dlSplit.dataset.dlDom ? [dlSplit.dataset.dlDom] : [], 'seed_csv'); return; }
+  const dlDomAll = e.target.closest('[data-dl-dom-all]');
+  if (dlDomAll) { downloadSeeds([], [dlDomAll.dataset.dlDomAll], 'zip'); return; }
+  const delOne = e.target.closest('[data-del-one]');
+  if (delOne) {
+    if (!confirm(`Delete ${delOne.dataset.delEmail} from Warmy split #${delOne.dataset.delOne}?`)) return;
+    runTrackedJob('/api/jobs/remove', { items: [{ listId: delOne.dataset.delOne, id: delOne.dataset.delId || null, email: delOne.dataset.delEmail }] });
+    return;
+  }
+  const delDom = e.target.closest('[data-del-dom]');
+  if (delDom) {
+    if (!confirm(`Delete all senders for ${delDom.dataset.delDom} from Warmy?`)) return;
+    runTrackedJob('/api/jobs/remove', { domains: [delDom.dataset.delDom] });
+  }
+};
+$('slDownloadAllBtn').onclick = () => {
+  const rows = getFilteredSlRows(buildFlattenedRows());
+  if (!rows.length) {
+    alert('No pre-added senders match your current filter. Click Sync Now first.');
+    return;
+  }
+  const ids = [...new Set(rows.map(r => r.splitId))];
+  downloadSeeds(ids, [], 'zip');
+};
+$('slDeleteAllBtn').onclick = () => {
+  const rows = buildFlattenedRows();
+  if (!rows.length || !confirm(`Delete ALL ${rows.length} pre-added sender(s) from Warmy?`)) return;
+  runTrackedJob('/api/jobs/remove', { items: rows.map(r => ({ listId: r.splitId, id: r.senderId, email: r.email })) });
+};
+
+// Add Sender modal
+$('slAddSenderBtn').onclick = () => {
+  const lists = state.overview.lists || [];
+  $('asTargetSplit').innerHTML = `<option value="auto">Auto-assign to open Warmy splits</option>` +
+    lists.map(l => `<option value="${esc(l.id)}">#${esc(l.id)} · ${esc(l.name)} (${(l.senders || []).length}/${l.capacity || 1})</option>`).join('');
+  $('asMsg').innerHTML = '';
+  $('addSenderModal').hidden = false;
+};
+$('closeAddSenderBtn').onclick = $('cancelAddSenderBtn').onclick = () => { $('addSenderModal').hidden = true; };
+$('addSenderForm').onsubmit = async e => {
+  e.preventDefault();
+  const target = $('asTargetSplit').value;
+  $('asMsg').innerHTML = '<div style="font-size:12px;color:var(--mute)">Adding to Warmy…</div>';
+  try {
+    const job = await runTrackedJob('/api/jobs/add', {
+      autoAssignOpen: target === 'auto',
+      splitIds: target === 'auto' ? [] : [target],
+      domainText: $('asDomains').value,
+      skipConnected: true,
+      cachedLists: buildClientSplitCache()
+    });
+    const r = job.result || {};
+    $('asMsg').innerHTML = `<div class="ok-box">Added ${r.added || 0}, skipped ${r.skipped || 0}, failed ${r.failed || 0} in ⏱ ${fmtDur(job.elapsedMs)}.</div>`;
+    setTimeout(() => { $('addSenderModal').hidden = true; }, 700);
+  } catch (err) {
+    $('asMsg').innerHTML = `<div class="err-box">${esc(err.message)}</div>`;
+  }
+};
+
+// Bulk Download page controls
+$('bdMainTabs').onclick = e => {
+  const b = e.target.closest('[data-bdt]'); if (!b) return;
+  state.bdTab = b.dataset.bdt; scheduleRender();
+};
+$('bdProvSel').onchange = e => { state.bdProv = e.target.value; scheduleRender(); };
+$('bdDevSel').onchange = e => { state.bdDev = e.target.value; scheduleRender(); };
+$('bdSearch').oninput = e => { state.bdSearch = e.target.value; scheduleRender(100); };
+$('bdTbody').onchange = e => {
+  const cb = e.target.closest('[data-bd-chk]'); if (!cb) return;
+  cb.checked ? state.bdSelected.add(cb.dataset.bdChk) : state.bdSelected.delete(cb.dataset.bdChk);
+  scheduleRender();
+};
+$('bdChkAll').onchange = e => {
+  const cbs = $('bdTbody').querySelectorAll('[data-bd-chk]');
+  cbs.forEach(cb => {
+    cb.checked = e.target.checked;
+    e.target.checked ? state.bdSelected.add(cb.dataset.bdChk) : state.bdSelected.delete(cb.dataset.bdChk);
+  });
+  scheduleRender();
+};
+$('bdTbody').onclick = e => {
+  const b = e.target.closest('[data-dl-split]');
+  if (b) downloadSeeds([b.dataset.dlSplit], b.dataset.dlDom ? [b.dataset.dlDom] : [], 'seed_csv');
+};
+$('bdDlAllBtn').onclick = () => {
+  const fmt = $('bdExportFormat').value;
+  if (state.bdSelected.size) {
+    const splitIds = [...new Set([...state.bdSelected].map(k => k.split('::')[0]))];
+    if (!splitIds.length) {
+      alert('Select at least one row to download.');
+      return;
+    }
+    downloadSeeds(splitIds, [], fmt);
+  } else {
+    const rows = getFilteredBdRows(buildFlattenedRows());
+    if (!rows.length) {
+      alert('No pre-added senders match your current filter. Click Sync Now first.');
+      return;
+    }
+    const ids = [...new Set(rows.map(r => r.splitId))];
+    downloadSeeds(ids, [], fmt);
+  }
+};
+
+$('checkEmptyBtn').onclick = () => syncSplits([]);
+$('addDomainsBox').oninput = $('defaultPrefix').oninput = $('addTargetSplit').onchange = $('addProvFilter').onchange = $('addTierFilter').onchange = $('addDevFilter').onchange = () => scheduleRender(90);
+$('importCsvBtn').onclick = () => $('importCsvFile').click();
+$('importCsvFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const txt = await f.text();
+  $('addDomainsBox').value = ($('addDomainsBox').value ? $('addDomainsBox').value.trim() + '\n' : '') + txt.trim();
+  e.target.value = '';
+  scheduleRender();
+};
+$('submitAddDomainsBtn').onclick = async () => {
+  const target = $('addTargetSplit').value;
+  const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value);
+  const domText = entries.map(e => e.sender).join('\n');
+  const box = $('addDomainsResult');
+  box.innerHTML = '<div style="font-size:12px;color:var(--mute);margin-top:10px">Adding domains in sequence…</div>';
+  try {
+    const job = await runTrackedJob('/api/jobs/add', {
+      autoAssignOpen: target === 'auto',
+      splitIds: target === 'auto' ? [] : [target],
+      provider: $('addProvFilter').value,
+      tier: $('addTierFilter').value,
+      device: $('addDevFilter').value,
+      domainText: domText,
+      skipConnected: true,
+      cachedLists: buildClientSplitCache()
+    });
+    const r = job.result || {};
+    const errs = (r.results || []).filter(x => x.status === 'failed' && x.error).slice(0, 3).map(x => `${x.sender}: ${x.error}`).join(' | ');
+    box.innerHTML = `<div class="${r.failed ? 'err-box' : 'ok-box'}">Done in ⏱ ${fmtDur(job.elapsedMs)}: Added ${r.added || 0}, skipped ${r.skipped || 0}, failed ${r.failed || 0}.${errs ? ' (' + esc(errs) + ')' : ''}</div>`;
+  } catch (err) {
+    box.innerHTML = `<div class="err-box">${esc(err.message)}</div>`;
+  }
+};
+
+// Bootstrap
+(async function init() {
+  loadOverviewCache();
+  const initialPath = location.pathname.replace(/^\//, '');
+  if (ROUTE_META[initialPath]) state.route = initialPath;
+
+  try {
+    const cfg = await apiJson('/api/config');
+    state.config = cfg;
+    if (cfg.history) state.history = cfg.history;
+    if (cfg.rateLimit) state.rateLimit = cfg.rateLimit;
+    navigate(state.route, false);
+
+    if (cfg.hasKey || clientAuthHeaders()['X-Warmy-Key']) {
+      // If no cached overview yet, auto-sync immediately; otherwise show cached instantly and refresh RPM status
+      if (!(state.overview.lists && state.overview.lists.length)) {
+        syncSplits([]);
+      }
+    } else {
+      openApiModal();
+    }
+  } catch (e) {
+    navigate(state.route, false);
+  }
+})();
+</script>
+</body>
+</html>
