@@ -2,13 +2,18 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "outputDirectory": "public",
+  "functions": {
+    "api/gateway.js": {
+      "maxDuration": 60
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
       "destination": "/api/gateway?route=$1"
     },
     {
-      "source": "/(seed-lists|bulk-download|running-apps)",
+      "source": "/(dashboard|seed-lists|bulk-download|running-apps)",
       "destination": "/index.html"
     }
   ]
