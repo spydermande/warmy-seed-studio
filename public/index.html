@@ -917,8 +917,8 @@ function buildFlattenedRows() {
   const domCopySeq = new Map();
   const allRows = [];
 
-  // Sort by split ID descending (newest splits first, matching WarmyGenerator screenshot)
-  const sorted = lists.slice().sort((a, b) => (+b.id || 0) - (+a.id || 0));
+  // Sort by split ID ascending (matching Warmy split series #1 -> #124)
+  const sorted = lists.slice().sort((a, b) => (+a.id || 0) - (+b.id || 0));
   sorted.forEach(l => {
     (l.senders || []).forEach(s => {
       domCopyCount.set(s.domain, (domCopyCount.get(s.domain) || 0) + 1);
@@ -1332,7 +1332,7 @@ function renderAll() {
       const fDev = ($('addDevFilter').value || '').toLowerCase();
       const openSplits = lists
         .slice()
-        .sort((a, b) => (+b.id || 0) - (+a.id || 0))
+        .sort((a, b) => (+a.id || 0) - (+b.id || 0))
         .filter(l => {
           if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
           const used = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
@@ -1357,11 +1357,12 @@ function renderAll() {
 
       const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value);
       const uniqDoms = new Set(entries.map(e => e.domain)).size;
+      const addRunning = job && job.status === 'running' && job.type === 'add';
       $('addQueuedCount').textContent = `${entries.length} queued`;
       $('seqQueueHeader').textContent = `Given Sequence Queue (${entries.length} total across ${uniqDoms} unique domains)`;
       $('toAddLbl').textContent = `To Add: ${entries.length}`;
-      $('submitAddDomainsBtn').textContent = `Add Domains to Warmy (${entries.length})`;
-      $('submitAddDomainsBtn').disabled = entries.length === 0;
+      $('submitAddDomainsBtn').textContent = addRunning ? `Adding (${job.completed}/${job.total})…` : `Add Domains to Warmy (${entries.length})`;
+      $('submitAddDomainsBtn').disabled = entries.length === 0 || !!addRunning;
 
       if (entries.length) {
         $('seqQueueList').innerHTML = entries.slice(0, 150).map((e, i) => {
@@ -1497,19 +1498,19 @@ function rebuildClientOverview(lists) {
 
 const _vRpmLog = [];
 async function vercelPaceRequests(needCount, job) {
-  const limit = Math.max(10, (state.config && state.config.rpmLimit) || 58);
+  const limit = Math.max(10, Math.min(50, (state.config && state.config.rpmLimit) || 50));
   while (!state.vercelCancel) {
     const now = Date.now();
-    while (_vRpmLog.length && now - _vRpmLog[0] >= 60500) _vRpmLog.shift();
+    while (_vRpmLog.length && now - _vRpmLog[0] >= 61000) _vRpmLog.shift();
     const free = Math.max(0, limit - _vRpmLog.length);
-    state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 0 };
-    if (free >= Math.min(needCount, 10) || free >= needCount) {
+    state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((61000 - (now - _vRpmLog[0])) / 1000)) : 0 };
+    if (free >= Math.min(needCount, 5) || free >= needCount) {
       job.paused = false; job.nextWaveSec = 0;
       const take = Math.min(needCount, free);
       for (let i = 0; i < take; i++) _vRpmLog.push(now);
       return take;
     }
-    const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 1;
+    const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((61000 - (now - _vRpmLog[0])) / 1000)) : 1;
     job.paused = true; job.nextWaveSec = waitSec;
     job.phase = `Paused (${limit} req/min wave limit) — next queue in ${waitSec}s`;
     scheduleRender();
@@ -1546,7 +1547,7 @@ async function vercelSyncSplits(splitIds, forceFull) {
 
   job.total = Math.max(1, dirtyIds.length);
   for (let i = 0; i < dirtyIds.length; ) {
-    const batchMax = await vercelPaceRequests(Math.min(25, dirtyIds.length - i), job);
+    const batchMax = await vercelPaceRequests(Math.min(15, dirtyIds.length - i), job);
     const chunk = dirtyIds.slice(i, i + batchMax);
     job.phase = `Syncing ${i + chunk.length} / ${dirtyIds.length} splits…`;
     const chunkOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { splitIds: chunk, forceFull: true } });
@@ -1569,7 +1570,8 @@ async function vercelAddDomains(payload) {
   const t0 = Date.now();
   const job = { id: 'vercel-add', type: 'add', title: 'Adding Domains to Warmy', status: 'running', total: 1, completed: 0, failed: 0, added: 0, skipped: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Preparing Warmy splits…' };
   state.activeJob = job; scheduleRender();
-  const parsed = parseDomainsSeq(payload.domainText || '', 'info');
+  const defPfx = ((state.config && state.config.senderTpl) || 'info@{domain}').replace(/@.*/, '') || 'info';
+  const parsed = parseDomainsSeq(payload.domainText || '', defPfx);
   if (!parsed.length) throw new Error('No valid domains provided.');
   let lists = (state.overview.lists || []).map(l => ({ ...l, senders: [...(l.senders || [])] }));
   let tasks = [];
@@ -1581,7 +1583,7 @@ async function vercelAddDomains(payload) {
       return { ...l, senders: prev ? prev.senders : [], sendersLoaded: l.addedSendersAmount === 0 ? true : !!(prev && prev.sendersLoaded) };
     });
     const fProv = (payload.provider || '').toLowerCase(), fTier = (payload.tier || '').toLowerCase(), fDev = (payload.device || '').toLowerCase();
-    const open = lists.slice().sort((a, b) => (+b.id || 0) - (+a.id || 0)).filter(l => {
+    const open = lists.slice().sort((a, b) => (+a.id || 0) - (+b.id || 0)).filter(l => {
       if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
       const used = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
       if (used >= (l.capacity || 1)) return false;
@@ -1606,6 +1608,7 @@ async function vercelAddDomains(payload) {
     if (splitIds.length === 1) {
       const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: Object.assign({}, payload, { cachedLists: buildClientSplitCache() }) });
       if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); scheduleRender(); }
+      job.status = 'done';
       return { status: 'done', result: res, elapsedMs: Date.now() - t0, overview: state.overview };
     }
     splitIds.forEach(lid => parsed.forEach((e, idx) => tasks.push({ splitId: lid, sender: e.sender, domain: e.domain, key: `${lid}::${e.domain}#${idx + 1}` })));
@@ -1615,10 +1618,20 @@ async function vercelAddDomains(payload) {
   const allResults = [];
   let added = 0, skipped = 0, failed = 0;
   for (let i = 0; i < tasks.length; ) {
-    const maxBatch = await vercelPaceRequests(Math.min(25, tasks.length - i), job);
+    const maxBatch = await vercelPaceRequests(Math.min(15, tasks.length - i), job);
     const chunk = tasks.slice(i, i + maxBatch);
     job.phase = `Adding ${i + chunk.length} / ${tasks.length} senders…`;
-    const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, cachedLists: lists } });
+    let res;
+    try {
+      res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, cachedLists: lists } });
+    } catch (err) {
+      if (/HTTP 429/i.test(err.message)) {
+        job.paused = true; job.nextWaveSec = 30; job.phase = 'Warmy rate limit reached — waiting 30s…';
+        scheduleRender(); await sleep(30000);
+        continue;
+      }
+      throw err;
+    }
     job.apiReqs += chunk.length;
     added += res.added || 0; skipped += res.skipped || 0; failed += res.failed || 0;
     if (Array.isArray(res.results)) allResults.push(...res.results);
@@ -1630,6 +1643,7 @@ async function vercelAddDomains(payload) {
     state.overview = rebuildClientOverview(lists);
     state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
   }
+  job.status = 'done';
   return { status: 'done', elapsedMs: Date.now() - t0, result: { added, skipped, failed, results: allResults }, overview: state.overview };
 }
 
@@ -1683,7 +1697,7 @@ async function vercelDownloadSeeds(splitIds, domains, format, forceRefresh) {
     const cachedLists = buildClientSplitCache();
     const listMap = new Map(cachedLists.map(l => [String(l.id), l]));
     const rawTargets = splitIds.length ? [...new Set(splitIds.map(String))] : cachedLists.map(l => String(l.id));
-    const targetIds = rawTargets.sort((a, b) => (+b || 0) - (+a || 0));
+    const targetIds = rawTargets.sort((a, b) => (+a || 0) - (+b || 0));
     if (!targetIds.length) throw new Error('No seed lists found. Click Sync Now first.');
     let seedStore = {};
     try { seedStore = JSON.parse(localStorage.getItem('w_seed_cache_v1') || '{}') || {}; } catch (e) {}
@@ -1701,7 +1715,7 @@ async function vercelDownloadSeeds(splitIds, domains, format, forceRefresh) {
     job.completed = targetIds.length - needIds.length;
     const failedErrors = [];
     for (let i = 0; i < needIds.length; ) {
-      const maxBatch = await vercelPaceRequests(Math.min(20, needIds.length - i), job);
+      const maxBatch = await vercelPaceRequests(Math.min(15, needIds.length - i), job);
       const chunk = needIds.slice(i, i + maxBatch);
       job.phase = `Downloading seeds ${job.completed + chunk.length} / ${targetIds.length}…`;
       const res = await apiJson('/api/warmy/seeds/download', {
@@ -2164,6 +2178,9 @@ $('slAddSenderBtn').onclick = () => {
 $('closeAddSenderBtn').onclick = $('cancelAddSenderBtn').onclick = () => { $('addSenderModal').hidden = true; };
 $('addSenderForm').onsubmit = async e => {
   e.preventDefault();
+  if (state.activeJob && state.activeJob.status === 'running') return;
+  const subBtn = $('addSenderForm').querySelector('button[type="submit"]');
+  if (subBtn) subBtn.disabled = true;
   const target = $('asTargetSplit').value;
   $('asMsg').innerHTML = '<div style="font-size:12px;color:var(--mute)">Adding to Warmy…</div>';
   try {
@@ -2179,6 +2196,8 @@ $('addSenderForm').onsubmit = async e => {
     setTimeout(() => { $('addSenderModal').hidden = true; }, 700);
   } catch (err) {
     $('asMsg').innerHTML = `<div class="err-box">${esc(err.message)}</div>`;
+  } finally {
+    if (subBtn) subBtn.disabled = false;
   }
 };
 
@@ -2238,11 +2257,14 @@ $('importCsvFile').onchange = async e => {
   scheduleRender();
 };
 $('submitAddDomainsBtn').onclick = async () => {
+  if (state.activeJob && state.activeJob.status === 'running') return;
   const target = $('addTargetSplit').value;
   const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value);
+  if (!entries.length) return;
+  $('submitAddDomainsBtn').disabled = true;
   const domText = entries.map(e => e.sender).join('\n');
   const box = $('addDomainsResult');
-  box.innerHTML = '<div style="font-size:12px;color:var(--mute);margin-top:10px">Adding domains in sequence…</div>';
+  box.innerHTML = `<div style="font-size:12px;color:var(--mute);margin-top:10px">Adding ${entries.length} domain(s) in ascending split series…</div>`;
   try {
     const job = await runTrackedJob('/api/jobs/add', {
       autoAssignOpen: target === 'auto',
@@ -2259,6 +2281,8 @@ $('submitAddDomainsBtn').onclick = async () => {
     box.innerHTML = `<div class="${r.failed ? 'err-box' : 'ok-box'}">Done in ⏱ ${fmtDur(job.elapsedMs)}: Added ${r.added || 0}, skipped ${r.skipped || 0}, failed ${r.failed || 0}.${errs ? ' (' + esc(errs) + ')' : ''}</div>`;
   } catch (err) {
     box.innerHTML = `<div class="err-box">${esc(err.message)}</div>`;
+  } finally {
+    $('submitAddDomainsBtn').disabled = false;
   }
 };
 
