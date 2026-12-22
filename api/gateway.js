@@ -408,7 +408,7 @@ export default async function handler(req, res) {
       : {};
     const cfg = buildConfig(req, body);
 
-    if (route === '/health') return res.status(200).json({ ok: true, runtime: 'vercel-serverless', version: '1.1.0' });
+    if (route === '/health') return res.status(200).json({ ok: true, runtime: 'vercel-serverless', version: '1.1.1' });
     if (route === '/rate-limit-status') return res.status(200).json({ used: 0, limit: cfg.rpmLimit || 50, free: cfg.rpmLimit || 50, queued: 0, paused: false, nextQueueSec: 0 });
     if (route === '/history') return res.status(200).json({ activities: [], batches: [] });
     if (route === '/processes/active') return res.status(200).json({ active: [], rateLimit: { used: 0, limit: cfg.rpmLimit || 50, free: cfg.rpmLimit || 50 }, history: { activities: [], batches: [] } });
