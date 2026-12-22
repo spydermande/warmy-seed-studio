@@ -8,9 +8,9 @@ const DEFAULTS = {
   uid: '',
   senderTpl: 'info@{domain}',
   batchSize: 150,
-  concurrency: 6,
-  minDelayMs: 15,
-  rpmLimit: 50,
+  concurrency: 10,
+  minDelayMs: 0,
+  rpmLimit: 58,
   addMethod: 'PUT',
   addPath: '/api/v2/users_splits/{splitId}',
   addBody: '{"users_split":{"users_splits_senders_attributes":{items}}}',
@@ -564,7 +564,7 @@ export default async function handler(req, res) {
         const entry = entries.find(x => x.key === ek);
         if (entry) results.push({ listId: lid, domain: entry.domain, key: entry.key, sender: entry.sender, status: statuses[k], error: errors[k] || '' });
       });
-      const overview = baseLists.length ? buildOverviewPayload(baseLists, logs, cfg) : null;
+      const overview = (!body.lightweight && baseLists.length) ? buildOverviewPayload(baseLists, logs, cfg) : null;
       const elapsedMs = Math.max(1, Date.now() - tStart);
       const outPayload = {
         added: results.filter(r => r.status === 'added').length,
@@ -611,7 +611,7 @@ export default async function handler(req, res) {
           }
         } catch (e) { failed += chunk.length; errList.push(e.message); }
       });
-      const overview = baseLists.length ? buildOverviewPayload(baseLists, logs, cfg) : null;
+      const overview = (!body.lightweight && baseLists.length) ? buildOverviewPayload(baseLists, logs, cfg) : null;
       const elapsedMs = Math.max(1, Date.now() - tStart);
       const outPayload = { removed: Math.max(0, targets.length - failed), failed, errors: errList, overview, logs };
       return res.status(200).json(route === '/jobs/remove' ? { status: 'done', result: outPayload, overview, elapsedMs, logs } : outPayload);
