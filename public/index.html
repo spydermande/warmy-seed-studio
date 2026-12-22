@@ -631,10 +631,10 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
             <option value="session">Session Headers</option>
           </select>
         </label>
-        <label class="fld">Max Requests / Min (RPM Wave)<input id="mRpm" type="number" min="5" max="120" value="58"></label>
+        <label class="fld">Max Requests / Min (RPM Wave)<input id="mRpm" type="number" min="5" max="120" value="59"></label>
       </div>
       <div class="grid-f">
-        <label class="fld">Concurrency Workers<input id="mConc" type="number" min="1" max="16" value="10"></label>
+        <label class="fld">Concurrency Workers<input id="mConc" type="number" min="1" max="16" value="12"></label>
         <label class="fld">Add / Update HTTP Method
           <select id="mAddMethod"><option>PUT</option><option>PATCH</option><option>POST</option></select>
         </label>
@@ -1498,25 +1498,39 @@ function rebuildClientOverview(lists) {
 
 const _vRpmLog = [];
 async function vercelPaceRequests(needCount, job) {
-  const limit = Math.max(10, Math.min(50, (state.config && state.config.rpmLimit) || 50));
+  const limit = Math.max(10, Math.min(58, (state.config && state.config.rpmLimit) || 58));
   while (!state.vercelCancel) {
     const now = Date.now();
-    while (_vRpmLog.length && now - _vRpmLog[0] >= 61000) _vRpmLog.shift();
+    while (_vRpmLog.length && now - _vRpmLog[0] >= 60500) _vRpmLog.shift();
     const free = Math.max(0, limit - _vRpmLog.length);
-    state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((61000 - (now - _vRpmLog[0])) / 1000)) : 0 };
-    if (free >= Math.min(needCount, 5) || free >= needCount) {
+    state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 0 };
+    if (free >= Math.min(needCount, 12) || free >= needCount) {
       job.paused = false; job.nextWaveSec = 0;
       const take = Math.min(needCount, free);
       for (let i = 0; i < take; i++) _vRpmLog.push(now);
       return take;
     }
-    const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((61000 - (now - _vRpmLog[0])) / 1000)) : 1;
+    const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 1;
     job.paused = true; job.nextWaveSec = waitSec;
     job.phase = `Paused (${limit} req/min wave limit) — next queue in ${waitSec}s`;
     scheduleRender();
-    await sleep(500);
+    await sleep(400);
   }
   throw new Error('Stopped by user.');
+}
+
+async function vercelRunParallelBatches(items, batchSize, job, fn) {
+  let idx = 0;
+  while (idx < items.length) {
+    const waveBudget = await vercelPaceRequests(items.length - idx, job);
+    const waveSlice = items.slice(idx, idx + waveBudget);
+    const subChunks = [];
+    for (let k = 0; k < waveSlice.length; k += batchSize) {
+      subChunks.push(waveSlice.slice(k, k + batchSize));
+    }
+    await Promise.all(subChunks.map(fn));
+    idx += waveSlice.length;
+  }
 }
 
 async function vercelSyncSplits(splitIds, forceFull) {
@@ -1525,6 +1539,7 @@ async function vercelSyncSplits(splitIds, forceFull) {
   const job = { id: 'vercel-sync', type: 'sync', title: 'Syncing Warmy Splits', status: 'running', total: 1, completed: 0, failed: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Loading split index…' };
   state.activeJob = job; scheduleRender();
   const prevMap = new Map((state.overview.lists || []).map(l => [String(l.id), l]));
+  _vRpmLog.push(Date.now());
   const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
   job.apiReqs++;
   const lists = (idxOv.lists || []).map(l => ({ ...l }));
@@ -1546,20 +1561,25 @@ async function vercelSyncSplits(splitIds, forceFull) {
   state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
 
   job.total = Math.max(1, dirtyIds.length);
-  for (let i = 0; i < dirtyIds.length; ) {
-    const batchMax = await vercelPaceRequests(Math.min(15, dirtyIds.length - i), job);
-    const chunk = dirtyIds.slice(i, i + batchMax);
-    job.phase = `Syncing ${i + chunk.length} / ${dirtyIds.length} splits…`;
-    const chunkOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { splitIds: chunk, forceFull: true } });
-    job.apiReqs += chunk.length + 1;
-    const retMap = new Map((chunkOv.lists || []).map(l => [String(l.id), l]));
-    lists.forEach(l => { const u = retMap.get(l.id); if (u && u.sendersLoaded) { l.senders = u.senders; l.sendersLoaded = true; l.error = u.error; } });
-    i += chunk.length;
-    job.completed = i;
-    const sec = Math.max(1, (Date.now() - t0) / 1000);
-    job.etaSec = i > 0 ? Math.ceil(((dirtyIds.length - i) * sec) / i) : 0;
-    state.overview = rebuildClientOverview(lists);
-    state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
+  if (dirtyIds.length) {
+    const listById = new Map(lists.map(l => [l.id, l]));
+    await vercelRunParallelBatches(dirtyIds, 20, job, async chunk => {
+      job.phase = `Syncing ${Math.min(dirtyIds.length, job.completed + chunk.length)} / ${dirtyIds.length} splits…`;
+      const chunkOv = await apiJson('/api/warmy/overview', {
+        method: 'POST',
+        body: { splitIds: chunk, forceFull: true, baseLists: chunk.map(id => listById.get(id)).filter(Boolean) }
+      });
+      job.apiReqs += chunk.length;
+      (chunkOv.lists || []).forEach(u => {
+        const l = listById.get(String(u.id));
+        if (l && u.sendersLoaded) { l.senders = u.senders; l.sendersLoaded = true; l.error = u.error; }
+      });
+      job.completed += chunk.length;
+      const sec = Math.max(1, (Date.now() - t0) / 1000);
+      job.etaSec = job.completed > 0 ? Math.ceil(((dirtyIds.length - job.completed) * sec) / job.completed) : 0;
+      state.overview = rebuildClientOverview(lists);
+      state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
+    });
   }
   job.status = 'done'; job.completed = job.total;
   return { status: 'done', elapsedMs: Date.now() - t0, overview: state.overview };
@@ -1576,6 +1596,7 @@ async function vercelAddDomains(payload) {
   let lists = (state.overview.lists || []).map(l => ({ ...l, senders: [...(l.senders || [])] }));
   let tasks = [];
   if (payload.autoAssignOpen) {
+    _vRpmLog.push(Date.now());
     const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
     job.apiReqs++;
     lists = (idxOv.lists || []).map(l => {
@@ -1616,33 +1637,48 @@ async function vercelAddDomains(payload) {
 
   job.total = tasks.length;
   const allResults = [];
+  const listById = new Map(lists.map(l => [String(l.id), l]));
   let added = 0, skipped = 0, failed = 0;
-  for (let i = 0; i < tasks.length; ) {
-    const maxBatch = await vercelPaceRequests(Math.min(15, tasks.length - i), job);
-    const chunk = tasks.slice(i, i + maxBatch);
-    job.phase = `Adding ${i + chunk.length} / ${tasks.length} senders…`;
-    let res;
-    try {
-      res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, cachedLists: lists } });
-    } catch (err) {
-      if (/HTTP 429/i.test(err.message)) {
-        job.paused = true; job.nextWaveSec = 30; job.phase = 'Warmy rate limit reached — waiting 30s…';
-        scheduleRender(); await sleep(30000);
-        continue;
+  await vercelRunParallelBatches(tasks, 20, job, async chunk => {
+    job.phase = `Adding ${Math.min(tasks.length, job.completed + chunk.length)} / ${tasks.length} senders…`;
+    let res = null;
+    for (let retry = 0; retry < 3; retry++) {
+      try {
+        res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, lightweight: true } });
+        break;
+      } catch (err) {
+        const m429 = err.message.match(/HTTP 429.*?(\d+)s/i);
+        if (m429 && retry < 2) {
+          const wSec = Math.min(60, Math.max(5, +m429[1] || 30));
+          job.paused = true; job.nextWaveSec = wSec; job.phase = `Warmy rate limit — resuming in ${wSec}s…`;
+          scheduleRender(); await sleep(wSec * 1000);
+          continue;
+        }
+        throw err;
       }
-      throw err;
     }
     job.apiReqs += chunk.length;
     added += res.added || 0; skipped += res.skipped || 0; failed += res.failed || 0;
-    if (Array.isArray(res.results)) allResults.push(...res.results);
-    if (res.overview && res.overview.lists) lists = res.overview.lists;
-    i += chunk.length;
-    job.completed = i; job.added = added; job.skipped = skipped; job.failed = failed;
+    if (Array.isArray(res.results)) {
+      allResults.push(...res.results);
+      res.results.forEach(r => {
+        if (r.status === 'added') {
+          const target = listById.get(String(r.listId));
+          if (target) {
+            target.senders = target.senders || [];
+            if (!target.senders.some(s => s.email === r.sender)) target.senders.push({ id: null, email: r.sender, domain: r.domain });
+            target.sendersLoaded = true;
+            target.addedSendersAmount = target.senders.length;
+          }
+        }
+      });
+    }
+    job.completed += chunk.length; job.added = added; job.skipped = skipped; job.failed = failed;
     const sec = Math.max(1, (Date.now() - t0) / 1000);
-    job.etaSec = i > 0 ? Math.ceil(((tasks.length - i) * sec) / i) : 0;
+    job.etaSec = job.completed > 0 ? Math.ceil(((tasks.length - job.completed) * sec) / job.completed) : 0;
     state.overview = rebuildClientOverview(lists);
     state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
-  }
+  });
   job.status = 'done';
   return { status: 'done', elapsedMs: Date.now() - t0, result: { added, skipped, failed, results: allResults }, overview: state.overview };
 }
@@ -1714,28 +1750,28 @@ async function vercelDownloadSeeds(splitIds, domains, format, forceRefresh) {
     job.total = targetIds.length;
     job.completed = targetIds.length - needIds.length;
     const failedErrors = [];
-    for (let i = 0; i < needIds.length; ) {
-      const maxBatch = await vercelPaceRequests(Math.min(15, needIds.length - i), job);
-      const chunk = needIds.slice(i, i + maxBatch);
-      job.phase = `Downloading seeds ${job.completed + chunk.length} / ${targetIds.length}…`;
-      const res = await apiJson('/api/warmy/seeds/download', {
-        method: 'POST',
-        body: { splitIds: chunk, domains, format: 'json_chunks', cachedLists: chunk.map(id => listMap.get(id)).filter(Boolean) }
+    if (needIds.length) {
+      await vercelRunParallelBatches(needIds, 20, job, async chunk => {
+        job.phase = `Downloading seeds ${Math.min(targetIds.length, job.completed + chunk.length)} / ${targetIds.length}…`;
+        const res = await apiJson('/api/warmy/seeds/download', {
+          method: 'POST',
+          body: { splitIds: chunk, domains, format: 'json_chunks', cachedLists: chunk.map(id => listMap.get(id)).filter(Boolean) }
+        });
+        job.apiReqs += chunk.length;
+        const got = res.receiversByList || {};
+        Object.keys(got).forEach(lid => {
+          receiversByList[lid] = got[lid];
+          const l = listMap.get(lid);
+          if (l && got[lid].length) seedStore[lid] = { updatedAt: l.updatedAt || '', recs: got[lid] };
+        });
+        if (Array.isArray(res.failedErrors)) failedErrors.push(...res.failedErrors);
+        job.failed += res.failedCount || 0;
+        job.completed = Math.min(targetIds.length, job.completed + chunk.length);
+        const sec = Math.max(1, (Date.now() - t0) / 1000);
+        const doneFresh = Math.max(1, job.completed - (targetIds.length - needIds.length));
+        job.etaSec = Math.ceil(((needIds.length - doneFresh) * sec) / doneFresh);
+        scheduleRender();
       });
-      job.apiReqs += chunk.length;
-      const got = res.receiversByList || {};
-      Object.keys(got).forEach(lid => {
-        receiversByList[lid] = got[lid];
-        const l = listMap.get(lid);
-        if (l && got[lid].length) seedStore[lid] = { updatedAt: l.updatedAt || '', recs: got[lid] };
-      });
-      if (Array.isArray(res.failedErrors)) failedErrors.push(...res.failedErrors);
-      job.failed += res.failedCount || 0;
-      i += chunk.length;
-      job.completed = Math.min(targetIds.length, (targetIds.length - needIds.length) + i);
-      const sec = Math.max(1, (Date.now() - t0) / 1000);
-      job.etaSec = i > 0 ? Math.ceil(((needIds.length - i) * sec) / i) : 0;
-      scheduleRender();
     }
     try {
       const keys = Object.keys(seedStore);
@@ -2031,8 +2067,8 @@ function openApiModal() {
   $('mKey').value = '';
   $('mHolder').value = c.holderUid || '';
   $('mMode').value = c.mode || 'bearer';
-  $('mRpm').value = c.rpmLimit || 58;
-  $('mConc').value = c.concurrency || 10;
+  $('mRpm').value = c.rpmLimit || 59;
+  $('mConc').value = c.concurrency || 12;
   $('mAddMethod').value = c.addMethod || 'PUT';
   $('mApiMsg').innerHTML = '';
   $('apiModal').hidden = false;
@@ -2068,8 +2104,8 @@ $('saveApiModalBtn').onclick = async () => {
     workspaceName: $('mWsName').value.trim(),
     holderUid: $('mHolder').value.trim(),
     mode: $('mMode').value,
-    rpmLimit: +$('mRpm').value || 58,
-    concurrency: +$('mConc').value || 10,
+    rpmLimit: +$('mRpm').value || 59,
+    concurrency: +$('mConc').value || 12,
     addMethod: $('mAddMethod').value,
     remMethod: $('mAddMethod').value,
     verify: true,
