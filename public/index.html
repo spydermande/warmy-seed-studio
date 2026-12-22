@@ -206,7 +206,7 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
       <div class="brand-mark"><i></i><i></i><i></i></div>
       <div>
         <div class="brand-name">WarmyGenerator</div>
-        <div class="brand-sub">Seed Studio · v1.1.0</div>
+        <div class="brand-sub">Seed Studio · v1.1.1</div>
       </div>
     </div>
 
@@ -532,8 +532,8 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:600;margin-bottom:6px">
                   <span>Paste Domains / Senders</span>
                   <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
-                    <span style="color:var(--mute);font-weight:500">Repeat each:</span>
-                    <input id="addDefaultRepeat" type="number" min="1" max="500" value="1" style="width:54px;padding:2px 6px;font-size:12px;text-align:center;font-weight:700" title="Default repeat count for lines without xN">
+                    <span style="color:var(--mute);font-weight:500">Set all:</span>
+                    <input id="addDefaultRepeat" type="number" min="1" max="500" value="1" style="width:50px;padding:2px 5px;font-size:12px;text-align:center;font-weight:700" title="Default repeat for lines without xN">
                     <button type="button" class="btn btn-sm" data-rep-preset="1">×1</button>
                     <button type="button" class="btn btn-sm" data-rep-preset="2">×2</button>
                     <button type="button" class="btn btn-sm" data-rep-preset="5">×5</button>
@@ -543,13 +543,19 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
                     <span id="addQueuedCount" style="color:var(--mute)">0 queued</span>
                   </div>
                 </div>
-                <textarea id="addDomainsBox" rows="7" style="width:100%" placeholder="Enter domains or sender emails in EXACT sequence (one per line)...&#10;info@leadcrizone.com&#10;funnelcflow.com&#10;archsmartye.co.in x2  (or use steppers below)"></textarea>
-                <div id="domRepeatPanel" style="margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#FAF8F3" hidden>
+                <textarea id="addDomainsBox" rows="6" style="width:100%" placeholder="Paste domains in series OR add individually below (e.g. x.com x10, y.com x7)...&#10;x.com x10&#10;y.com x7"></textarea>
+                <div id="domRepeatPanel" style="margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#FAF8F3">
                   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11px;font-weight:700;color:var(--mute)">
-                    <span>PER-DOMAIN REPEAT BUILDER (IN SERIES)</span>
-                    <span id="domRepeatTotalLbl">0 domains</span>
+                    <span>PER-DOMAIN REPEAT BUILDER (CUSTOM COUNT PER DOMAIN)</span>
+                    <span id="domRepeatTotalLbl">0 domains · 0 total</span>
                   </div>
-                  <div id="domRepeatRows" style="display:flex;flex-wrap:wrap;gap:6px;max-height:115px;overflow:auto"></div>
+                  <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+                    <input id="bdQuickDom" type="text" placeholder="Domain or email (e.g. x.com)" style="flex:1;min-width:120px;padding:5px 8px;font-size:12px">
+                    <span style="font-size:12px;color:var(--mute);font-weight:700">×</span>
+                    <input id="bdQuickCnt" type="number" min="1" max="500" value="1" style="width:62px;padding:5px 6px;font-size:12px;text-align:center;font-weight:700" title="How many times to add this domain">
+                    <button type="button" id="bdQuickAddBtn" class="btn btn-sm btn-gold">+ Add Row</button>
+                  </div>
+                  <div id="domRepeatRows" style="display:flex;flex-direction:column;gap:5px;max-height:145px;overflow:auto"></div>
                 </div>
               </div>
               <div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:#FAF8F3;display:flex;flex-direction:column;height:100%">
@@ -676,16 +682,28 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
       <button type="button" id="closeAddSenderBtn" class="btn btn-sm">✕</button>
     </div>
     <div class="modal-body">
-      <label class="fld">Sender Emails or Domains (one per line)
-        <textarea id="asDomains" rows="4" required placeholder="info@example.com&#10;newdomain.io&#10;brand.com x2"></textarea>
+      <label class="fld">Sender Emails or Domains (one per line — or add rows below)
+        <textarea id="asDomains" rows="4" required placeholder="x.com x10&#10;y.com x7&#10;info@example.com x3"></textarea>
       </label>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-4px 0 10px;font-size:12px">
-        <span style="color:var(--mute);font-weight:600">Repeat each:</span>
-        <input id="asRepeat" type="number" min="1" max="500" value="1" style="width:56px;padding:3px 7px;text-align:center;font-weight:700">
-        <button type="button" class="btn btn-sm" data-as-rep="1">×1</button>
-        <button type="button" class="btn btn-sm" data-as-rep="2">×2</button>
-        <button type="button" class="btn btn-sm" data-as-rep="5">×5</button>
-        <button type="button" class="btn btn-sm" data-as-rep="10">×10</button>
+      <div id="asRepeatPanel" style="margin:-2px 0 10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#FAF8F3">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;font-size:11px;font-weight:700;color:var(--mute)">
+          <span>CUSTOM COUNT PER DOMAIN</span>
+          <div style="display:flex;align-items:center;gap:4px">
+            <span>Set all:</span>
+            <input id="asRepeat" type="number" min="1" max="500" value="1" style="width:48px;padding:2px 4px;text-align:center;font-weight:700">
+            <button type="button" class="btn btn-sm" data-as-rep="1">×1</button>
+            <button type="button" class="btn btn-sm" data-as-rep="5">×5</button>
+            <button type="button" class="btn btn-sm" data-as-rep="10">×10</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+          <input id="asQuickDom" type="text" placeholder="Add domain (e.g. x.com)" style="flex:1;min-width:110px;padding:5px 8px;font-size:12px">
+          <span style="font-size:12px;color:var(--mute);font-weight:700">×</span>
+          <input id="asQuickCnt" type="number" min="1" max="500" value="1" style="width:58px;padding:5px 6px;font-size:12px;text-align:center;font-weight:700">
+          <button type="button" id="asQuickAddBtn" class="btn btn-sm btn-gold">+ Add</button>
+        </div>
+        <div id="asRepeatRows" style="display:flex;flex-direction:column;gap:5px;max-height:115px;overflow:auto"></div>
+        <div id="asRepeatTotalLbl" style="font-size:11px;color:var(--mute);margin-top:4px;font-weight:600">0 domain(s) · 0 total</div>
       </div>
       <label class="fld">Target Split
         <select id="asTargetSplit">
@@ -1408,24 +1426,9 @@ function renderAll() {
       $('submitAddDomainsBtn').textContent = addRunning ? `Adding (${job.completed}/${job.total})…` : `Add Domains to Warmy (${entries.length})`;
       $('submitAddDomainsBtn').disabled = entries.length === 0 || !!addRunning;
 
-      const repPanel = $('domRepeatPanel'), repRows = $('domRepeatRows');
-      if (repPanel && repRows) {
-        repPanel.hidden = groups.length === 0;
-        $('domRepeatTotalLbl').textContent = `${groups.length} line(s) · ${entries.length} total`;
-        const editingRepIdx = (document.activeElement && repRows.contains(document.activeElement) && document.activeElement.dataset && document.activeElement.dataset.repInp != null)
-          ? document.activeElement.dataset.repInp : null;
-        if (editingRepIdx === null) {
-          repRows.innerHTML = groups.slice(0, 80).map((g, idx) => {
-            const pal = domainPalette(g.domain);
-            return `<div style="display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:99px;border:1px solid ${pal.pillBorder};background:${pal.pillBg};color:${pal.pillText};font-size:11px;font-weight:600">
-              <span>${esc(g.rawLabel)}</span>
-              <button type="button" data-rep-dec="${idx}" style="border:0;background:rgba(255,255,255,.75);color:inherit;border-radius:99px;width:18px;height:18px;cursor:pointer;font-weight:800;line-height:1">−</button>
-              <input type="number" data-rep-inp="${idx}" min="1" max="500" value="${g.count}" style="width:42px;padding:1px 3px;font-size:11px;font-weight:700;text-align:center;border:1px solid rgba(0,0,0,.15);border-radius:6px;background:#fff;color:var(--ink)">
-              <button type="button" data-rep-inc="${idx}" style="border:0;background:rgba(255,255,255,.75);color:inherit;border-radius:99px;width:18px;height:18px;cursor:pointer;font-weight:800;line-height:1">+</button>
-              <button type="button" data-rep-del="${idx}" title="Remove" style="border:0;background:transparent;color:inherit;cursor:pointer;font-weight:700;padding:0 2px;opacity:.75">✕</button>
-            </div>`;
-          }).join('') + (groups.length > 80 ? `<span style="font-size:11px;color:var(--mute);align-self:center">+${groups.length - 80} more lines in textarea</span>` : '');
-        }
+      const repRows = $('domRepeatRows');
+      if (repRows) {
+        renderRepeatRows(repRows, $('domRepeatTotalLbl'), groups, entries.length);
       }
 
       if (entries.length) {
@@ -2532,17 +2535,37 @@ $('slDeleteAllBtn').onclick = () => {
 };
 
 // Add Sender modal
+function syncAsModalBuilder() {
+  const def = Math.min(500, Math.max(1, parseInt($('asRepeat') && $('asRepeat').value, 10) || 1));
+  const groups = parseDomainGroups($('asDomains').value, $('defaultPrefix').value, def);
+  const total = groups.reduce((s, g) => s + g.count, 0);
+  renderRepeatRows($('asRepeatRows'), $('asRepeatTotalLbl'), groups, total);
+}
 $('slAddSenderBtn').onclick = () => {
   const lists = state.overview.lists || [];
   $('asTargetSplit').innerHTML = `<option value="auto">Auto-assign to open Warmy splits</option>` +
     lists.map(l => `<option value="${esc(l.id)}">#${esc(l.id)} · ${esc(l.name)} (${(l.senders || []).length}/${l.capacity || 1})</option>`).join('');
   if ($('asRepeat')) $('asRepeat').value = '1';
+  if ($('asQuickDom')) $('asQuickDom').value = '';
+  if ($('asQuickCnt')) $('asQuickCnt').value = '1';
   $('asMsg').innerHTML = '';
   $('addSenderModal').hidden = false;
+  syncAsModalBuilder();
 };
 document.querySelectorAll('[data-as-rep]').forEach(btn => {
-  btn.onclick = () => { if ($('asRepeat')) $('asRepeat').value = btn.dataset.asRep; };
+  btn.onclick = () => {
+    const n = Math.min(500, Math.max(1, parseInt(btn.dataset.asRep, 10) || 1));
+    if ($('asRepeat')) $('asRepeat').value = String(n);
+    const groups = parseDomainGroups($('asDomains').value, $('defaultPrefix').value, n);
+    if (groups.length) {
+      groups.forEach(g => { g.count = n; });
+      rewriteBoxFromGroups($('asDomains'), groups, syncAsModalBuilder);
+    } else {
+      syncAsModalBuilder();
+    }
+  };
 });
+$('asDomains').oninput = $('asRepeat').oninput = syncAsModalBuilder;
 $('closeAddSenderBtn').onclick = $('cancelAddSenderBtn').onclick = () => { $('addSenderModal').hidden = true; };
 $('addSenderForm').onsubmit = async e => {
   e.preventDefault();
@@ -2620,9 +2643,89 @@ $('bdDlAllBtn').onclick = () => {
 function getAddDefRepeat() {
   return Math.min(500, Math.max(1, parseInt($('addDefaultRepeat') && $('addDefaultRepeat').value, 10) || 1));
 }
+function rewriteBoxFromGroups(boxEl, groups, onSync) {
+  boxEl.value = groups.map(g => g.count > 1 ? `${g.rawLabel} x${g.count}` : g.rawLabel).join('\n');
+  if (onSync) onSync();
+}
 function rewriteAddBoxFromGroups(groups) {
-  $('addDomainsBox').value = groups.map(g => g.count > 1 ? `${g.rawLabel} x${g.count}` : g.rawLabel).join('\n');
-  scheduleRender();
+  rewriteBoxFromGroups($('addDomainsBox'), groups, () => scheduleRender());
+}
+function renderRepeatRows(rowsEl, totalLblEl, groups, totalCount) {
+  if (!rowsEl) return;
+  if (totalLblEl) totalLblEl.textContent = `${groups.length} domain(s) · ${totalCount} total`;
+  const editingIdx = (document.activeElement && rowsEl.contains(document.activeElement) && document.activeElement.dataset && document.activeElement.dataset.repInp != null)
+    ? document.activeElement.dataset.repInp : null;
+  if (editingIdx !== null) return;
+  if (!groups.length) {
+    rowsEl.innerHTML = '<div style="font-size:11px;color:var(--mute);padding:4px 2px">Add domains using the box above (<code>x.com</code> × <code>10</code>, then click <b>+ Add Row</b>) or paste lines like <code>x.com x10</code> and <code>y.com x7</code>.</div>';
+    return;
+  }
+  rowsEl.innerHTML = groups.slice(0, 80).map((g, idx) => {
+    const pal = domainPalette(g.domain);
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;border-radius:8px;border:1px solid ${pal.pillBorder};background:${pal.pillBg};color:${pal.pillText};font-size:12px;font-weight:600">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${idx + 1}. ${esc(g.rawLabel)}</span>
+      <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+        <button type="button" data-rep-dec="${idx}" style="border:0;background:rgba(255,255,255,.85);color:inherit;border-radius:6px;width:22px;height:22px;cursor:pointer;font-weight:800;line-height:1">−</button>
+        <input type="number" data-rep-inp="${idx}" min="1" max="500" value="${g.count}" style="width:52px;padding:2px 4px;font-size:12px;font-weight:700;text-align:center;border:1px solid rgba(0,0,0,.18);border-radius:6px;background:#fff;color:var(--ink)">
+        <button type="button" data-rep-inc="${idx}" style="border:0;background:rgba(255,255,255,.85);color:inherit;border-radius:6px;width:22px;height:22px;cursor:pointer;font-weight:800;line-height:1">+</button>
+        <button type="button" data-rep-del="${idx}" title="Remove row" style="border:0;background:transparent;color:inherit;cursor:pointer;font-weight:700;padding:0 4px;opacity:.8">✕</button>
+      </div>
+    </div>`;
+  }).join('') + (groups.length > 80 ? `<div style="font-size:11px;color:var(--mute);padding:2px 4px">+${groups.length - 80} more lines in textarea</div>` : '');
+}
+function bindRepeatBuilder({ boxEl, rowsEl, quickDomEl, quickCntEl, quickAddBtn, getDefRep, onSync }) {
+  const appendQuick = () => {
+    const rawDom = (quickDomEl && quickDomEl.value || '').trim();
+    if (!rawDom) { if (quickDomEl) quickDomEl.focus(); return; }
+    const cnt = Math.min(500, Math.max(1, parseInt(quickCntEl && quickCntEl.value, 10) || 1));
+    const parsedQuick = parseDomainGroups(rawDom, $('defaultPrefix').value, cnt);
+    if (!parsedQuick.length) {
+      alert('Enter a valid domain name (for example: x.com or info@x.com).');
+      if (quickDomEl) quickDomEl.focus();
+      return;
+    }
+    const existing = parseDomainGroups(boxEl.value, $('defaultPrefix').value, getDefRep());
+    parsedQuick.forEach(item => { item.count = cnt; existing.push(item); });
+    rewriteBoxFromGroups(boxEl, existing, onSync);
+    if (quickDomEl) { quickDomEl.value = ''; quickDomEl.focus(); }
+    if (quickCntEl) quickCntEl.value = '1';
+  };
+  if (quickAddBtn) quickAddBtn.onclick = appendQuick;
+  [quickDomEl, quickCntEl].forEach(el => {
+    if (!el) return;
+    el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); appendQuick(); } };
+  });
+  rowsEl.onclick = e => {
+    const dec = e.target.closest('[data-rep-dec]');
+    const inc = e.target.closest('[data-rep-inc]');
+    const del = e.target.closest('[data-rep-del]');
+    if (!dec && !inc && !del) return;
+    const groups = parseDomainGroups(boxEl.value, $('defaultPrefix').value, getDefRep());
+    if (dec) {
+      const idx = +dec.dataset.repDec;
+      if (groups[idx]) { groups[idx].count = Math.max(1, groups[idx].count - 1); rewriteBoxFromGroups(boxEl, groups, onSync); }
+    } else if (inc) {
+      const idx = +inc.dataset.repInc;
+      if (groups[idx]) { groups[idx].count = Math.min(500, groups[idx].count + 1); rewriteBoxFromGroups(boxEl, groups, onSync); }
+    } else if (del) {
+      const idx = +del.dataset.repDel;
+      groups.splice(idx, 1);
+      rewriteBoxFromGroups(boxEl, groups, onSync);
+    }
+  };
+  const applyInputVal = e => {
+    const inp = e.target.closest('[data-rep-inp]');
+    if (!inp) return;
+    const idx = +inp.dataset.repInp;
+    const val = Math.min(500, Math.max(1, parseInt(inp.value, 10) || 1));
+    const groups = parseDomainGroups(boxEl.value, $('defaultPrefix').value, getDefRep());
+    if (groups[idx]) {
+      groups[idx].count = val;
+      rewriteBoxFromGroups(boxEl, groups, onSync);
+    }
+  };
+  rowsEl.oninput = applyInputVal;
+  rowsEl.onchange = applyInputVal;
 }
 function getFilteredFreeSlotCount() {
   const lists = state.overview.lists || [];
@@ -2669,38 +2772,29 @@ $('spreadEvenlyBtn').onclick = () => {
 $('clearAddBoxBtn').onclick = () => {
   $('addDomainsBox').value = '';
   $('addDefaultRepeat').value = '1';
+  if ($('bdQuickDom')) $('bdQuickDom').value = '';
+  if ($('bdQuickCnt')) $('bdQuickCnt').value = '1';
   $('addDomainsResult').innerHTML = '';
   scheduleRender();
 };
-$('domRepeatRows').onclick = e => {
-  const dec = e.target.closest('[data-rep-dec]');
-  const inc = e.target.closest('[data-rep-inc]');
-  const del = e.target.closest('[data-rep-del]');
-  if (!dec && !inc && !del) return;
-  const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, getAddDefRepeat());
-  if (dec) {
-    const idx = +dec.dataset.repDec;
-    if (groups[idx]) { groups[idx].count = Math.max(1, groups[idx].count - 1); rewriteAddBoxFromGroups(groups); }
-  } else if (inc) {
-    const idx = +inc.dataset.repInc;
-    if (groups[idx]) { groups[idx].count = Math.min(500, groups[idx].count + 1); rewriteAddBoxFromGroups(groups); }
-  } else if (del) {
-    const idx = +del.dataset.repDel;
-    groups.splice(idx, 1);
-    rewriteAddBoxFromGroups(groups);
-  }
-};
-$('domRepeatRows').onchange = e => {
-  const inp = e.target.closest('[data-rep-inp]');
-  if (!inp) return;
-  const idx = +inp.dataset.repInp;
-  const val = Math.min(500, Math.max(1, parseInt(inp.value, 10) || 1));
-  const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, getAddDefRepeat());
-  if (groups[idx]) {
-    groups[idx].count = val;
-    rewriteAddBoxFromGroups(groups);
-  }
-};
+bindRepeatBuilder({
+  boxEl: $('addDomainsBox'),
+  rowsEl: $('domRepeatRows'),
+  quickDomEl: $('bdQuickDom'),
+  quickCntEl: $('bdQuickCnt'),
+  quickAddBtn: $('bdQuickAddBtn'),
+  getDefRep: getAddDefRepeat,
+  onSync: () => scheduleRender()
+});
+bindRepeatBuilder({
+  boxEl: $('asDomains'),
+  rowsEl: $('asRepeatRows'),
+  quickDomEl: $('asQuickDom'),
+  quickCntEl: $('asQuickCnt'),
+  quickAddBtn: $('asQuickAddBtn'),
+  getDefRep: () => Math.min(500, Math.max(1, parseInt($('asRepeat') && $('asRepeat').value, 10) || 1)),
+  onSync: syncAsModalBuilder
+});
 
 $('checkEmptyBtn').onclick = () => syncSplits([]);
 $('addDomainsBox').oninput = $('defaultPrefix').oninput = $('addDefaultRepeat').oninput = $('addTargetSplit').onchange = $('addProvFilter').onchange = $('addTierFilter').onchange = $('addDevFilter').onchange = () => scheduleRender(90);
