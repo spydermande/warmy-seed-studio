@@ -345,7 +345,7 @@ function parseDomains(rawText, tpl) {
   };
   for (let i = 0; i < toks.length; i++) {
     let t = toks[i], m, n = 1;
-    if (lastDom && (m = t.match(/^[x×*](\d+)$/))) {
+    if (lastDom && (m = t.match(/^(?:[x×*])?(\d+)$/))) {
       const total = +m[1];
       if (total < 1 || total > 500) invalid.push(`${lastDom} x${total}`);
       else if (total > 1) appendCopies(lastDom, total - 1, lastExplicit);
@@ -408,7 +408,7 @@ export default async function handler(req, res) {
       : {};
     const cfg = buildConfig(req, body);
 
-    if (route === '/health') return res.status(200).json({ ok: true, runtime: 'vercel-serverless' });
+    if (route === '/health') return res.status(200).json({ ok: true, runtime: 'vercel-serverless', version: '1.1.0' });
     if (route === '/rate-limit-status') return res.status(200).json({ used: 0, limit: cfg.rpmLimit || 50, free: cfg.rpmLimit || 50, queued: 0, paused: false, nextQueueSec: 0 });
     if (route === '/history') return res.status(200).json({ activities: [], batches: [] });
     if (route === '/processes/active') return res.status(200).json({ active: [], rateLimit: { used: 0, limit: cfg.rpmLimit || 50, free: cfg.rpmLimit || 50 }, history: { activities: [], batches: [] } });
@@ -482,10 +482,12 @@ export default async function handler(req, res) {
             .sort((a, b) => (+a.id || 0) - (+b.id || 0));
           const q = [...entries];
           const chosenIds = [];
+          const recentMap = (body.recentSplits && typeof body.recentSplits === 'object') ? body.recentSplits : {};
           for (const l of filtered) {
             if (!q.length) break;
             const cap = l.capacity != null ? l.capacity : 1;
-            const used = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
+            const serverUsed = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
+            const used = Math.max(serverUsed, Number(recentMap[l.id]) || 0);
             const free = Math.max(0, cap - used);
             if (free <= 0) continue;
             const chunk = q.splice(0, free);
