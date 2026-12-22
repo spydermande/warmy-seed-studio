@@ -206,7 +206,7 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
       <div class="brand-mark"><i></i><i></i><i></i></div>
       <div>
         <div class="brand-name">WarmyGenerator</div>
-        <div class="brand-sub">Seed Studio</div>
+        <div class="brand-sub">Seed Studio · v1.1.0</div>
       </div>
     </div>
 
@@ -529,15 +529,32 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
 
             <div class="grid-2" style="margin-bottom:12px">
               <div>
-                <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:600;margin-bottom:6px">
                   <span>Paste Domains / Senders</span>
-                  <span id="addQueuedCount" style="color:var(--mute)">0 queued</span>
+                  <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
+                    <span style="color:var(--mute);font-weight:500">Repeat each:</span>
+                    <input id="addDefaultRepeat" type="number" min="1" max="500" value="1" style="width:54px;padding:2px 6px;font-size:12px;text-align:center;font-weight:700" title="Default repeat count for lines without xN">
+                    <button type="button" class="btn btn-sm" data-rep-preset="1">×1</button>
+                    <button type="button" class="btn btn-sm" data-rep-preset="2">×2</button>
+                    <button type="button" class="btn btn-sm" data-rep-preset="5">×5</button>
+                    <button type="button" class="btn btn-sm" data-rep-preset="10">×10</button>
+                    <button type="button" id="spreadEvenlyBtn" class="btn btn-sm" title="Distribute domains evenly across free slots matching filters">⚖ Spread</button>
+                    <button type="button" id="clearAddBoxBtn" class="btn btn-sm">Clear</button>
+                    <span id="addQueuedCount" style="color:var(--mute)">0 queued</span>
+                  </div>
                 </div>
-                <textarea id="addDomainsBox" rows="7" style="width:100%" placeholder="Enter domains or sender emails in EXACT sequence (one per line)...&#10;info@leadcrizone.com&#10;funnelcflow.com&#10;archsmartye.co.in x2"></textarea>
+                <textarea id="addDomainsBox" rows="7" style="width:100%" placeholder="Enter domains or sender emails in EXACT sequence (one per line)...&#10;info@leadcrizone.com&#10;funnelcflow.com&#10;archsmartye.co.in x2  (or use steppers below)"></textarea>
+                <div id="domRepeatPanel" style="margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#FAF8F3" hidden>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11px;font-weight:700;color:var(--mute)">
+                    <span>PER-DOMAIN REPEAT BUILDER (IN SERIES)</span>
+                    <span id="domRepeatTotalLbl">0 domains</span>
+                  </div>
+                  <div id="domRepeatRows" style="display:flex;flex-wrap:wrap;gap:6px;max-height:115px;overflow:auto"></div>
+                </div>
               </div>
               <div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:#FAF8F3;display:flex;flex-direction:column;height:100%">
                 <div style="font-size:12px;font-weight:700;margin-bottom:6px" id="seqQueueHeader">Given Sequence Queue (0 total across 0 unique domains)</div>
-                <div id="seqQueueList" style="flex:1;max-height:170px;overflow:auto;font-size:12px;color:var(--mute)">Paste domains or sender emails on the left (supports <code>domain.com x5</code>) to preview the exact adding sequence.</div>
+                <div id="seqQueueList" style="flex:1;max-height:230px;overflow:auto;font-size:12px;color:var(--mute)">Paste domains or sender emails on the left (supports <code>domain.com x5</code>, 2-column Excel paste, or the steppers below) to preview the exact adding sequence.</div>
               </div>
             </div>
 
@@ -662,6 +679,14 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
       <label class="fld">Sender Emails or Domains (one per line)
         <textarea id="asDomains" rows="4" required placeholder="info@example.com&#10;newdomain.io&#10;brand.com x2"></textarea>
       </label>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-4px 0 10px;font-size:12px">
+        <span style="color:var(--mute);font-weight:600">Repeat each:</span>
+        <input id="asRepeat" type="number" min="1" max="500" value="1" style="width:56px;padding:3px 7px;text-align:center;font-weight:700">
+        <button type="button" class="btn btn-sm" data-as-rep="1">×1</button>
+        <button type="button" class="btn btn-sm" data-as-rep="2">×2</button>
+        <button type="button" class="btn btn-sm" data-as-rep="5">×5</button>
+        <button type="button" class="btn btn-sm" data-as-rep="10">×10</button>
+      </div>
       <label class="fld">Target Split
         <select id="asTargetSplit">
           <option value="auto">Auto-assign to open Warmy splits</option>
@@ -797,11 +822,12 @@ function fmtShortEta(sec) {
   return Math.floor(sec / 60) + 'm ' + String(sec % 60).padStart(2, '0') + 's';
 }
 let tStart = 0, tInt = 0, tDepth = 0;
-function startTimer() {
+function startTimer(elapsedAlreadyMs = 0) {
   tDepth++;
-  if (tDepth > 1) return;
-  tStart = performance.now();
+  if (tDepth > 1 && !(elapsedAlreadyMs > 0)) return;
+  tStart = performance.now() - Math.max(0, Number(elapsedAlreadyMs) || 0);
   clearInterval(tInt);
+  $('pillTimer').className = 'stat-pill gold';
   const tick = () => {
     const txt = '⏱ ' + fmtDur(performance.now() - tStart);
     $('pillTimer').textContent = txt;
@@ -954,40 +980,39 @@ function buildFlattenedRows() {
   return allRows;
 }
 
-function parseDomainsSeq(rawText, prefix) {
+function parseDomainGroups(rawText, prefix, defRepeat = 1) {
   const toks = String(rawText || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
   const domRx = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
-  const entries = [];
-  let last = null;
+  const defCnt = Math.min(500, Math.max(1, parseInt(defRepeat, 10) || 1));
+  const groups = [];
   const pfx = (prefix || 'info').trim().replace(/@.*/, '') || 'info';
-  const copyMap = new Map();
 
   for (let i = 0; i < toks.length; i++) {
     let t = toks[i], m;
-    if (last && (m = t.match(/^[x×*](\d+)$/))) {
+    if (groups.length && (m = t.match(/^(?:[x×*])?(\d+)$/))) {
       const cnt = Math.min(500, Math.max(1, +m[1]));
-      for (let k = 1; k < cnt; k++) {
-        const c = (copyMap.get(last.domain) || 1) + 1;
-        copyMap.set(last.domain, c);
-        entries.push({ domain: last.domain, sender: last.sender, copy: c, explicit: last.explicit });
+      const prev = groups[groups.length - 1];
+      if (!prev._countApplied) {
+        prev.count = cnt;
+        prev._countApplied = true;
+        continue;
       }
-      last = null;
-      continue;
     }
-    if (last && /^[x×*]$/.test(t) && /^\d+$/.test(toks[i + 1] || '')) {
+    if (groups.length && /^[x×*]$/.test(t) && /^\d+$/.test(toks[i + 1] || '')) {
       const cnt = Math.min(500, Math.max(1, +toks[++i]));
-      for (let k = 1; k < cnt; k++) {
-        const c = (copyMap.get(last.domain) || 1) + 1;
-        copyMap.set(last.domain, c);
-        entries.push({ domain: last.domain, sender: last.sender, copy: c, explicit: last.explicit });
+      const prev = groups[groups.length - 1];
+      if (!prev._countApplied) {
+        prev.count = cnt;
+        prev._countApplied = true;
+        continue;
       }
-      last = null;
-      continue;
     }
-    let count = 1;
+    let count = defCnt;
+    let countApplied = false;
     if ((m = t.match(/^((?:[a-z0-9._%+-]+@)?[a-z0-9.-]+?\.[a-z-]{2,}?)[x×*:](\d+)$/))) {
       t = m[1];
       count = Math.min(500, Math.max(1, +m[2]));
+      countApplied = true;
     }
     let explicit = false, senderEmail = '';
     if (t.includes('@') && !t.startsWith('http')) {
@@ -998,16 +1023,24 @@ function parseDomainsSeq(rawText, prefix) {
       }
     }
     const dom = t.replace(/^https?:\/\//, '').replace(/^.*@/, '').split('/')[0].replace(/\.$/, '');
-    if (!domRx.test(dom)) { last = null; continue; }
+    if (!domRx.test(dom)) continue;
     const exactSender = explicit ? senderEmail : `${pfx}@${dom}`;
-    for (let k = 0; k < count; k++) {
-      const c = (copyMap.get(dom) || 0) + 1;
-      copyMap.set(dom, c);
-      const obj = { domain: dom, sender: exactSender, copy: c, explicit };
-      entries.push(obj);
-      last = obj;
-    }
+    groups.push({ domain: dom, sender: exactSender, count, explicit, rawLabel: explicit ? exactSender : dom, _countApplied: countApplied });
   }
+  return groups;
+}
+
+function parseDomainsSeq(rawText, prefix, defRepeat = 1) {
+  const groups = parseDomainGroups(rawText, prefix, defRepeat);
+  const entries = [];
+  const copyMap = new Map();
+  groups.forEach(g => {
+    for (let k = 0; k < g.count; k++) {
+      const c = (copyMap.get(g.domain) || 0) + 1;
+      copyMap.set(g.domain, c);
+      entries.push({ domain: g.domain, sender: g.sender, copy: c, explicit: g.explicit });
+    }
+  });
   return entries;
 }
 
@@ -1330,18 +1363,27 @@ function renderAll() {
       const fProv = ($('addProvFilter').value || '').toLowerCase();
       const fTier = ($('addTierFilter').value || '').toLowerCase();
       const fDev = ($('addDevFilter').value || '').toLowerCase();
+      const recentMap = getRecentSplitsMap();
       const openSplits = lists
         .slice()
         .sort((a, b) => (+a.id || 0) - (+b.id || 0))
         .filter(l => {
           if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
-          const used = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
+          const baseUsed = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
+          const used = Math.max(baseUsed, Number(recentMap[l.id]) || 0);
           if (used >= (l.capacity || 1)) return false;
           if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return false;
           if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return false;
           if (fDev && (l.device || '').toLowerCase() !== fDev) return false;
           return true;
         });
+      const openSlotList = [];
+      openSplits.forEach(l => {
+        const baseUsed = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
+        const used = Math.max(baseUsed, Number(recentMap[l.id]) || 0);
+        const free = Math.max(0, (l.capacity || 1) - used);
+        for (let k = 0; k < free; k++) openSlotList.push(l);
+      });
       $('emptySpaceCards').innerHTML = `
         <div class="kpi mint"><div class="kpi-top"><span>Empty Seed Slots</span></div><div class="kpi-val">${freeSlots}</div></div>
         <div class="kpi"><div class="kpi-top"><span>Open Splits</span></div><div class="kpi-val">${openSplits.length} <small style="font-size:13px;color:var(--mute)">/ ${totalLists}</small></div></div>
@@ -1355,7 +1397,9 @@ function renderAll() {
         lists.map(l => `<option value="${esc(l.id)}">#${esc(l.id)} · ${esc(l.name)} (${esc(l.device)}) — ${(l.senders || []).length}/${l.capacity || 1}</option>`).join('');
       if ([...ts.options].some(o => o.value === curTs)) ts.value = curTs;
 
-      const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value);
+      const defRep = getAddDefRepeat();
+      const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, defRep);
+      const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value, defRep);
       const uniqDoms = new Set(entries.map(e => e.domain)).size;
       const addRunning = job && job.status === 'running' && job.type === 'add';
       $('addQueuedCount').textContent = `${entries.length} queued`;
@@ -1364,10 +1408,30 @@ function renderAll() {
       $('submitAddDomainsBtn').textContent = addRunning ? `Adding (${job.completed}/${job.total})…` : `Add Domains to Warmy (${entries.length})`;
       $('submitAddDomainsBtn').disabled = entries.length === 0 || !!addRunning;
 
+      const repPanel = $('domRepeatPanel'), repRows = $('domRepeatRows');
+      if (repPanel && repRows) {
+        repPanel.hidden = groups.length === 0;
+        $('domRepeatTotalLbl').textContent = `${groups.length} line(s) · ${entries.length} total`;
+        const editingRepIdx = (document.activeElement && repRows.contains(document.activeElement) && document.activeElement.dataset && document.activeElement.dataset.repInp != null)
+          ? document.activeElement.dataset.repInp : null;
+        if (editingRepIdx === null) {
+          repRows.innerHTML = groups.slice(0, 80).map((g, idx) => {
+            const pal = domainPalette(g.domain);
+            return `<div style="display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:99px;border:1px solid ${pal.pillBorder};background:${pal.pillBg};color:${pal.pillText};font-size:11px;font-weight:600">
+              <span>${esc(g.rawLabel)}</span>
+              <button type="button" data-rep-dec="${idx}" style="border:0;background:rgba(255,255,255,.75);color:inherit;border-radius:99px;width:18px;height:18px;cursor:pointer;font-weight:800;line-height:1">−</button>
+              <input type="number" data-rep-inp="${idx}" min="1" max="500" value="${g.count}" style="width:42px;padding:1px 3px;font-size:11px;font-weight:700;text-align:center;border:1px solid rgba(0,0,0,.15);border-radius:6px;background:#fff;color:var(--ink)">
+              <button type="button" data-rep-inc="${idx}" style="border:0;background:rgba(255,255,255,.75);color:inherit;border-radius:99px;width:18px;height:18px;cursor:pointer;font-weight:800;line-height:1">+</button>
+              <button type="button" data-rep-del="${idx}" title="Remove" style="border:0;background:transparent;color:inherit;cursor:pointer;font-weight:700;padding:0 2px;opacity:.75">✕</button>
+            </div>`;
+          }).join('') + (groups.length > 80 ? `<span style="font-size:11px;color:var(--mute);align-self:center">+${groups.length - 80} more lines in textarea</span>` : '');
+        }
+      }
+
       if (entries.length) {
         $('seqQueueList').innerHTML = entries.slice(0, 150).map((e, i) => {
           const pal = domainPalette(e.domain);
-          const targetSplit = ts.value === 'auto' ? openSplits[i] : lists.find(l => l.id === ts.value);
+          const targetSplit = ts.value === 'auto' ? openSlotList[i] : lists.find(l => l.id === ts.value);
           const targetTxt = targetSplit ? `→ Split #${targetSplit.id}` : '→ (No open split)';
           return `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)">
             <span><b>${i + 1}.</b> <span class="dom-pill" style="background:${pal.pillBg};border-color:${pal.pillBorder};color:${pal.pillText};padding:1px 8px">${esc(e.sender)}</span></span>
@@ -1375,7 +1439,7 @@ function renderAll() {
           </div>`;
         }).join('');
       } else {
-        $('seqQueueList').innerHTML = 'Paste domains or sender emails on the left (supports <code>domain.com x5</code>) to preview the exact adding sequence.';
+        $('seqQueueList').innerHTML = 'Paste domains or sender emails on the left (supports <code>domain.com x5</code>, 2-column Excel paste, or the steppers below) to preview the exact adding sequence.';
       }
     }
   }
@@ -1496,25 +1560,148 @@ function rebuildClientOverview(lists) {
   };
 }
 
-const _vRpmLog = [];
-async function vercelPaceRequests(needCount, job) {
-  const limit = Math.max(10, Math.min(58, (state.config && state.config.rpmLimit) || 58));
-  while (!state.vercelCancel) {
+const TAB_ID = (() => {
+  try {
+    let id = sessionStorage.getItem('w_tab_id');
+    if (!id) { id = 'tab_' + Math.random().toString(36).slice(2) + '_' + Date.now(); sessionStorage.setItem('w_tab_id', id); }
+    return id;
+  } catch (e) { return 'tab_' + Date.now(); }
+})();
+const VERCEL_RPM_KEY = 'w_rpm_log_v1';
+const VERCEL_CP_KEY = 'w_active_job_v1';
+const VERCEL_LOCK_KEY = 'w_job_lock_v1';
+const VERCEL_RECENT_KEY = 'w_recent_splits_v1';
+const VERCEL_RPM_WINDOW_MS = 62000;
+
+const _vRpmLog = (() => {
+  try {
+    const arr = JSON.parse(localStorage.getItem(VERCEL_RPM_KEY) || '[]');
     const now = Date.now();
-    while (_vRpmLog.length && now - _vRpmLog[0] >= 60500) _vRpmLog.shift();
+    return Array.isArray(arr) ? arr.filter(t => typeof t === 'number' && now - t < VERCEL_RPM_WINDOW_MS) : [];
+  } catch (e) { return []; }
+})();
+function saveVercelRpmLog() {
+  try {
+    const now = Date.now();
+    while (_vRpmLog.length && now - _vRpmLog[0] >= VERCEL_RPM_WINDOW_MS) _vRpmLog.shift();
+    localStorage.setItem(VERCEL_RPM_KEY, JSON.stringify(_vRpmLog.slice(-120)));
+  } catch (e) {}
+}
+function recordVercelRpmSlots(count, stampMs) {
+  const ts = stampMs || Date.now();
+  for (let i = 0; i < count; i++) _vRpmLog.push(ts);
+  saveVercelRpmLog();
+}
+function getRecentSplitsMap() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VERCEL_RECENT_KEY) || '{}') || {};
+    const now = Date.now(), out = {};
+    let dirty = false;
+    Object.keys(raw).forEach(lid => {
+      const it = raw[lid];
+      if (it && it.ts && now - it.ts < 90000 && it.used > 0) out[lid] = it.used;
+      else dirty = true;
+    });
+    if (dirty) {
+      const kept = {};
+      Object.keys(out).forEach(lid => { kept[lid] = raw[lid]; });
+      localStorage.setItem(VERCEL_RECENT_KEY, JSON.stringify(kept));
+    }
+    return out;
+  } catch (e) { return {}; }
+}
+function markRecentSplits(pairs) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VERCEL_RECENT_KEY) || '{}') || {};
+    const now = Date.now();
+    pairs.forEach(([lid, used]) => {
+      const prev = raw[lid] && (now - raw[lid].ts < 90000) ? raw[lid].used : 0;
+      raw[String(lid)] = { used: Math.max(prev, used), ts: now };
+    });
+    localStorage.setItem(VERCEL_RECENT_KEY, JSON.stringify(raw));
+  } catch (e) {}
+}
+function clearRecentSplits(splitIds) {
+  try {
+    if (!splitIds || !splitIds.length) return;
+    const raw = JSON.parse(localStorage.getItem(VERCEL_RECENT_KEY) || '{}') || {};
+    splitIds.forEach(lid => { delete raw[String(lid)]; });
+    localStorage.setItem(VERCEL_RECENT_KEY, JSON.stringify(raw));
+  } catch (e) {}
+}
+function saveVercelCp(cp) {
+  try {
+    cp.updatedAt = Date.now();
+    localStorage.setItem(VERCEL_CP_KEY, JSON.stringify(cp));
+  } catch (e) {}
+}
+function loadVercelCp() {
+  try {
+    const cp = JSON.parse(localStorage.getItem(VERCEL_CP_KEY) || 'null');
+    if (cp && cp.status === 'running' && Date.now() - (cp.updatedAt || cp.startedAt || 0) < 3600000) return cp;
+    return null;
+  } catch (e) { return null; }
+}
+function clearVercelCp() {
+  try { localStorage.removeItem(VERCEL_CP_KEY); } catch (e) {}
+  releaseVercelLock();
+}
+function acquireVercelLock() {
+  try {
+    const cur = JSON.parse(localStorage.getItem(VERCEL_LOCK_KEY) || 'null');
+    const now = Date.now();
+    if (cur && cur.tabId && cur.tabId !== TAB_ID && (now - (cur.at || 0)) < 4500) return false;
+    localStorage.setItem(VERCEL_LOCK_KEY, JSON.stringify({ tabId: TAB_ID, at: now }));
+    return true;
+  } catch (e) { return true; }
+}
+function touchVercelLock() {
+  try {
+    const cur = JSON.parse(localStorage.getItem(VERCEL_LOCK_KEY) || 'null');
+    if (!cur || cur.tabId === TAB_ID || (Date.now() - (cur.at || 0)) >= 4500) {
+      localStorage.setItem(VERCEL_LOCK_KEY, JSON.stringify({ tabId: TAB_ID, at: Date.now() }));
+    }
+  } catch (e) {}
+}
+function releaseVercelLock() {
+  try {
+    const cur = JSON.parse(localStorage.getItem(VERCEL_LOCK_KEY) || 'null');
+    if (!cur || cur.tabId === TAB_ID) localStorage.removeItem(VERCEL_LOCK_KEY);
+  } catch (e) {}
+}
+window.addEventListener('pagehide', releaseVercelLock);
+window.addEventListener('beforeunload', releaseVercelLock);
+
+async function sleepWhileActive(ms) {
+  let rem = Math.max(0, ms);
+  while (rem > 0) {
+    if (state.vercelCancel) throw new Error('Stopped by user.');
+    touchVercelLock();
+    const step = Math.min(250, rem);
+    await sleep(step);
+    rem -= step;
+  }
+}
+
+async function vercelPaceRequests(needCount, job) {
+  const limit = Math.max(10, Math.min(56, (state.config && state.config.rpmLimit) ? Math.min(56, state.config.rpmLimit) : 56));
+  while (!state.vercelCancel) {
+    touchVercelLock();
+    const now = Date.now();
+    while (_vRpmLog.length && now - _vRpmLog[0] >= VERCEL_RPM_WINDOW_MS) _vRpmLog.shift();
     const free = Math.max(0, limit - _vRpmLog.length);
-    state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 0 };
+    state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((VERCEL_RPM_WINDOW_MS - (now - _vRpmLog[0])) / 1000)) : 0 };
     if (free >= Math.min(needCount, 12) || free >= needCount) {
       job.paused = false; job.nextWaveSec = 0;
       const take = Math.min(needCount, free);
-      for (let i = 0; i < take; i++) _vRpmLog.push(now);
-      return take;
+      recordVercelRpmSlots(take, now);
+      return { take, stamp: now };
     }
-    const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((60500 - (now - _vRpmLog[0])) / 1000)) : 1;
+    const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((VERCEL_RPM_WINDOW_MS - (now - _vRpmLog[0])) / 1000)) : 1;
     job.paused = true; job.nextWaveSec = waitSec;
     job.phase = `Paused (${limit} req/min wave limit) — next queue in ${waitSec}s`;
     scheduleRender();
-    await sleep(400);
+    await sleepWhileActive(400);
   }
   throw new Error('Stopped by user.');
 }
@@ -1522,165 +1709,290 @@ async function vercelPaceRequests(needCount, job) {
 async function vercelRunParallelBatches(items, batchSize, job, fn) {
   let idx = 0;
   while (idx < items.length) {
-    const waveBudget = await vercelPaceRequests(items.length - idx, job);
-    const waveSlice = items.slice(idx, idx + waveBudget);
+    if (state.vercelCancel) throw new Error('Stopped by user.');
+    const paced = await vercelPaceRequests(items.length - idx, job);
+    const waveSlice = items.slice(idx, idx + paced.take);
     const subChunks = [];
     for (let k = 0; k < waveSlice.length; k += batchSize) {
       subChunks.push(waveSlice.slice(k, k + batchSize));
     }
     await Promise.all(subChunks.map(fn));
+    const doneAt = Date.now();
+    let shifted = 0;
+    for (let k = 0; k < _vRpmLog.length && shifted < waveSlice.length; k++) {
+      if (_vRpmLog[k] === paced.stamp) { _vRpmLog[k] = doneAt; shifted++; }
+    }
+    _vRpmLog.sort((a, b) => a - b);
+    saveVercelRpmLog();
     idx += waveSlice.length;
   }
 }
 
-async function vercelSyncSplits(splitIds, forceFull) {
+async function vercelSyncSplits(splitIds, forceFull, resumeCp = null) {
   state.vercelCancel = false;
-  const t0 = Date.now();
-  const job = { id: 'vercel-sync', type: 'sync', title: 'Syncing Warmy Splits', status: 'running', total: 1, completed: 0, failed: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Loading split index…' };
+  acquireVercelLock();
+  const t0 = resumeCp ? resumeCp.startedAt : Date.now();
+  const job = {
+    id: resumeCp ? resumeCp.id : ('vercel-sync-' + t0),
+    type: 'sync',
+    title: 'Syncing Warmy Splits',
+    status: 'running',
+    total: resumeCp ? Math.max(1, resumeCp.total) : 1,
+    completed: resumeCp ? (resumeCp.completed || 0) : 0,
+    failed: resumeCp ? (resumeCp.failed || 0) : 0,
+    apiReqs: resumeCp ? (resumeCp.apiReqs || 0) : 0,
+    etaSec: 0,
+    paused: false,
+    nextWaveSec: 0,
+    phase: resumeCp ? 'Resuming sync after refresh…' : 'Loading split index…'
+  };
   state.activeJob = job; scheduleRender();
-  const prevMap = new Map((state.overview.lists || []).map(l => [String(l.id), l]));
-  _vRpmLog.push(Date.now());
-  const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
-  job.apiReqs++;
-  const lists = (idxOv.lists || []).map(l => ({ ...l }));
-  const targetSet = splitIds && splitIds.length ? new Set(splitIds.map(String)) : null;
-  const dirtyIds = [];
-  lists.forEach(l => {
-    const prev = prevMap.get(l.id);
-    if (!forceFull && l.addedSendersAmount === 0) { l.senders = []; l.sendersLoaded = true; return; }
-    if (!forceFull && prev && prev.sendersLoaded && l.updatedAt && prev.updatedAt === l.updatedAt && (l.addedSendersAmount == null || l.addedSendersAmount === (prev.senders || []).length)) {
-      l.senders = prev.senders || []; l.sendersLoaded = true; return;
-    }
-    if (targetSet && !targetSet.has(l.id)) {
-      if (prev && prev.sendersLoaded) { l.senders = prev.senders || []; l.sendersLoaded = true; }
-      return;
-    }
-    dirtyIds.push(l.id);
-  });
-  state.overview = rebuildClientOverview(lists);
-  state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
 
-  job.total = Math.max(1, dirtyIds.length);
-  if (dirtyIds.length) {
-    const listById = new Map(lists.map(l => [l.id, l]));
-    await vercelRunParallelBatches(dirtyIds, 20, job, async chunk => {
-      job.phase = `Syncing ${Math.min(dirtyIds.length, job.completed + chunk.length)} / ${dirtyIds.length} splits…`;
-      const chunkOv = await apiJson('/api/warmy/overview', {
-        method: 'POST',
-        body: { splitIds: chunk, forceFull: true, baseLists: chunk.map(id => listById.get(id)).filter(Boolean) }
-      });
-      job.apiReqs += chunk.length;
-      (chunkOv.lists || []).forEach(u => {
-        const l = listById.get(String(u.id));
-        if (l && u.sendersLoaded) { l.senders = u.senders; l.sendersLoaded = true; l.error = u.error; }
-      });
-      job.completed += chunk.length;
-      const sec = Math.max(1, (Date.now() - t0) / 1000);
-      job.etaSec = job.completed > 0 ? Math.ceil(((dirtyIds.length - job.completed) * sec) / job.completed) : 0;
-      state.overview = rebuildClientOverview(lists);
-      state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
-    });
-  }
-  job.status = 'done'; job.completed = job.total;
-  return { status: 'done', elapsedMs: Date.now() - t0, overview: state.overview };
-}
+  const cp = resumeCp ? Object.assign({}, resumeCp) : {
+    id: job.id, type: 'sync', status: 'running', stage: 'indexing',
+    startedAt: t0, splitIds: splitIds || [], forceFull: !!forceFull,
+    total: 1, completed: 0, failed: 0, apiReqs: 0, remainingIds: []
+  };
+  saveVercelCp(cp);
 
-async function vercelAddDomains(payload) {
-  state.vercelCancel = false;
-  const t0 = Date.now();
-  const job = { id: 'vercel-add', type: 'add', title: 'Adding Domains to Warmy', status: 'running', total: 1, completed: 0, failed: 0, added: 0, skipped: 0, apiReqs: 0, etaSec: 0, paused: false, nextWaveSec: 0, phase: 'Preparing Warmy splits…' };
-  state.activeJob = job; scheduleRender();
-  const defPfx = ((state.config && state.config.senderTpl) || 'info@{domain}').replace(/@.*/, '') || 'info';
-  const parsed = parseDomainsSeq(payload.domainText || '', defPfx);
-  if (!parsed.length) throw new Error('No valid domains provided.');
-  let lists = (state.overview.lists || []).map(l => ({ ...l, senders: [...(l.senders || [])] }));
-  let tasks = [];
-  if (payload.autoAssignOpen) {
-    _vRpmLog.push(Date.now());
-    const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
-    job.apiReqs++;
-    lists = (idxOv.lists || []).map(l => {
-      const prev = lists.find(x => x.id === l.id);
-      return { ...l, senders: prev ? prev.senders : [], sendersLoaded: l.addedSendersAmount === 0 ? true : !!(prev && prev.sendersLoaded) };
-    });
-    const fProv = (payload.provider || '').toLowerCase(), fTier = (payload.tier || '').toLowerCase(), fDev = (payload.device || '').toLowerCase();
-    const open = lists.slice().sort((a, b) => (+a.id || 0) - (+b.id || 0)).filter(l => {
-      if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
-      const used = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
-      if (used >= (l.capacity || 1)) return false;
-      if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return false;
-      if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return false;
-      if (fDev && (l.device || '').toLowerCase() !== fDev) return false;
-      return true;
-    });
-    const q = [...parsed];
-    for (const l of open) {
-      if (!q.length) break;
-      const free = Math.max(0, (l.capacity || 1) - (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length));
-      for (let k = 0; k < free && q.length; k++) {
-        const e = q.shift();
-        tasks.push({ splitId: l.id, sender: e.sender, domain: e.domain, key: `${e.domain}#${tasks.length + 1}` });
-      }
-    }
-    if (!tasks.length) throw new Error('No open split slots available matching the selected filters.');
-  } else {
-    const splitIds = payload.splitIds || [];
-    if (!splitIds.length) throw new Error('Select at least one seed list.');
-    if (splitIds.length === 1) {
-      const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: Object.assign({}, payload, { cachedLists: buildClientSplitCache() }) });
-      if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); scheduleRender(); }
-      job.status = 'done';
-      return { status: 'done', result: res, elapsedMs: Date.now() - t0, overview: state.overview };
-    }
-    splitIds.forEach(lid => parsed.forEach((e, idx) => tasks.push({ splitId: lid, sender: e.sender, domain: e.domain, key: `${lid}::${e.domain}#${idx + 1}` })));
-  }
-
-  job.total = tasks.length;
-  const allResults = [];
-  const listById = new Map(lists.map(l => [String(l.id), l]));
-  let added = 0, skipped = 0, failed = 0;
-  await vercelRunParallelBatches(tasks, 20, job, async chunk => {
-    job.phase = `Adding ${Math.min(tasks.length, job.completed + chunk.length)} / ${tasks.length} senders…`;
-    let res = null;
-    for (let retry = 0; retry < 3; retry++) {
-      try {
-        res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, lightweight: true } });
-        break;
-      } catch (err) {
-        const m429 = err.message.match(/HTTP 429.*?(\d+)s/i);
-        if (m429 && retry < 2) {
-          const wSec = Math.min(60, Math.max(5, +m429[1] || 30));
-          job.paused = true; job.nextWaveSec = wSec; job.phase = `Warmy rate limit — resuming in ${wSec}s…`;
-          scheduleRender(); await sleep(wSec * 1000);
-          continue;
+  try {
+    let lists, dirtyIds;
+    if (resumeCp && resumeCp.stage === 'syncing' && Array.isArray(resumeCp.remainingIds) && state.overview.lists && state.overview.lists.length) {
+      lists = state.overview.lists.map(l => ({ ...l, senders: [...(l.senders || [])] }));
+      const remSet = new Set(resumeCp.remainingIds.map(String));
+      dirtyIds = lists.filter(l => remSet.has(String(l.id))).map(l => String(l.id));
+    } else {
+      const prevMap = new Map((state.overview.lists || []).map(l => [String(l.id), l]));
+      recordVercelRpmSlots(1, Date.now());
+      const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
+      job.apiReqs++; cp.apiReqs = job.apiReqs;
+      lists = (idxOv.lists || []).map(l => ({ ...l }));
+      const targetSet = cp.splitIds && cp.splitIds.length ? new Set(cp.splitIds.map(String)) : null;
+      dirtyIds = [];
+      lists.forEach(l => {
+        const prev = prevMap.get(l.id);
+        if (!cp.forceFull && l.addedSendersAmount === 0) { l.senders = []; l.sendersLoaded = true; return; }
+        if (!cp.forceFull && prev && prev.sendersLoaded && l.updatedAt && prev.updatedAt === l.updatedAt && (l.addedSendersAmount == null || l.addedSendersAmount === (prev.senders || []).length)) {
+          l.senders = prev.senders || []; l.sendersLoaded = true; return;
         }
-        throw err;
-      }
+        if (targetSet && !targetSet.has(l.id)) {
+          if (prev && prev.sendersLoaded) { l.senders = prev.senders || []; l.sendersLoaded = true; }
+          return;
+        }
+        dirtyIds.push(l.id);
+      });
+      state.overview = rebuildClientOverview(lists);
+      state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview);
+      job.total = Math.max(1, dirtyIds.length);
+      cp.stage = 'syncing'; cp.total = job.total; cp.remainingIds = [...dirtyIds];
+      saveVercelCp(cp);
+      scheduleRender();
     }
-    job.apiReqs += chunk.length;
-    added += res.added || 0; skipped += res.skipped || 0; failed += res.failed || 0;
-    if (Array.isArray(res.results)) {
-      allResults.push(...res.results);
-      res.results.forEach(r => {
-        if (r.status === 'added') {
-          const target = listById.get(String(r.listId));
-          if (target) {
-            target.senders = target.senders || [];
-            if (!target.senders.some(s => s.email === r.sender)) target.senders.push({ id: null, email: r.sender, domain: r.domain });
-            target.sendersLoaded = true;
-            target.addedSendersAmount = target.senders.length;
+
+    if (dirtyIds.length) {
+      const listById = new Map(lists.map(l => [String(l.id), l]));
+      await vercelRunParallelBatches(dirtyIds, 20, job, async chunk => {
+        if (state.vercelCancel) throw new Error('Stopped by user.');
+        job.phase = `Syncing ${Math.min(cp.total, job.completed + chunk.length)} / ${cp.total} splits…`;
+        let chunkOv = null;
+        for (let retry = 0; retry < 3; retry++) {
+          try {
+            chunkOv = await apiJson('/api/warmy/overview', {
+              method: 'POST',
+              body: { splitIds: chunk, forceFull: true, baseLists: chunk.map(id => listById.get(id)).filter(Boolean) }
+            });
+            break;
+          } catch (err) {
+            const m429 = err.message.match(/HTTP 429.*?(\d+)s/i);
+            if (m429 && retry < 2 && !state.vercelCancel) {
+              const wSec = Math.min(62, Math.max(5, +m429[1] || 30));
+              job.paused = true; job.nextWaveSec = wSec; job.phase = `Warmy rate limit — resuming in ${wSec}s…`;
+              scheduleRender(); await sleepWhileActive(wSec * 1000);
+              continue;
+            }
+            throw err;
           }
         }
+        job.apiReqs += chunk.length; cp.apiReqs = job.apiReqs;
+        (chunkOv.lists || []).forEach(u => {
+          const l = listById.get(String(u.id));
+          if (l && u.sendersLoaded) { l.senders = u.senders; l.sendersLoaded = true; l.error = u.error; }
+        });
+        const doneSet = new Set(chunk.map(String));
+        cp.remainingIds = (cp.remainingIds || []).filter(id => !doneSet.has(String(id)));
+        job.completed += chunk.length; cp.completed = job.completed;
+        const sec = Math.max(1, (Date.now() - t0) / 1000);
+        job.etaSec = job.completed > 0 ? Math.ceil(((cp.total - job.completed) * sec) / job.completed) : 0;
+        state.overview = rebuildClientOverview(lists);
+        state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview);
+        saveVercelCp(cp);
+        scheduleRender();
       });
     }
-    job.completed += chunk.length; job.added = added; job.skipped = skipped; job.failed = failed;
-    const sec = Math.max(1, (Date.now() - t0) / 1000);
-    job.etaSec = job.completed > 0 ? Math.ceil(((tasks.length - job.completed) * sec) / job.completed) : 0;
-    state.overview = rebuildClientOverview(lists);
-    state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview); scheduleRender();
-  });
-  job.status = 'done';
-  return { status: 'done', elapsedMs: Date.now() - t0, result: { added, skipped, failed, results: allResults }, overview: state.overview };
+    clearVercelCp();
+    job.status = 'done'; job.completed = job.total;
+    return { status: 'done', elapsedMs: Date.now() - t0, overview: state.overview };
+  } catch (err) {
+    clearVercelCp();
+    throw err;
+  }
+}
+
+async function vercelAddDomains(payload, resumeCp = null) {
+  state.vercelCancel = false;
+  acquireVercelLock();
+  const t0 = resumeCp ? resumeCp.startedAt : Date.now();
+  const job = {
+    id: resumeCp ? resumeCp.id : ('vercel-add-' + t0),
+    type: 'add',
+    title: 'Adding Domains to Warmy',
+    status: 'running',
+    total: resumeCp ? Math.max(1, resumeCp.total) : 1,
+    completed: resumeCp ? (resumeCp.completed || 0) : 0,
+    failed: resumeCp ? (resumeCp.failed || 0) : 0,
+    added: resumeCp ? (resumeCp.added || 0) : 0,
+    skipped: resumeCp ? (resumeCp.skipped || 0) : 0,
+    apiReqs: resumeCp ? (resumeCp.apiReqs || 0) : 0,
+    etaSec: 0,
+    paused: false,
+    nextWaveSec: 0,
+    phase: resumeCp ? 'Resuming Add Domains after refresh…' : 'Preparing Warmy splits…'
+  };
+  state.activeJob = job; scheduleRender();
+
+  const cp = resumeCp ? Object.assign({}, resumeCp) : {
+    id: job.id, type: 'add', status: 'running', stage: 'planning',
+    startedAt: t0, payload: payload || {},
+    total: 1, completed: 0, added: 0, skipped: 0, failed: 0, apiReqs: 0,
+    remainingTasks: [], lastErrors: []
+  };
+  saveVercelCp(cp);
+
+  try {
+    let lists = (state.overview.lists || []).map(l => ({ ...l, senders: [...(l.senders || [])] }));
+    let tasks = [];
+
+    if (resumeCp && resumeCp.stage === 'running' && Array.isArray(resumeCp.remainingTasks)) {
+      tasks = [...resumeCp.remainingTasks];
+    } else {
+      const defPfx = ((state.config && state.config.senderTpl) || 'info@{domain}').replace(/@.*/, '') || 'info';
+      const parsed = parseDomainsSeq((cp.payload && cp.payload.domainText) || '', defPfx);
+      if (!parsed.length) throw new Error('No valid domains provided.');
+      const recentMap = getRecentSplitsMap();
+
+      if (cp.payload && cp.payload.autoAssignOpen) {
+        recordVercelRpmSlots(1, Date.now());
+        const idxOv = await apiJson('/api/warmy/overview', { method: 'POST', body: { indexOnly: true } });
+        job.apiReqs++; cp.apiReqs = job.apiReqs;
+        const prevMap = new Map(lists.map(x => [String(x.id), x]));
+        lists = (idxOv.lists || []).map(l => {
+          const prev = prevMap.get(String(l.id));
+          const serverUsed = l.addedSendersAmount != null ? l.addedSendersAmount : 0;
+          const keepPrev = prev && prev.sendersLoaded && (prev.senders || []).length >= serverUsed;
+          return {
+            ...l,
+            senders: keepPrev ? prev.senders : [],
+            sendersLoaded: (l.addedSendersAmount === 0 && !keepPrev) ? true : !!(prev && prev.sendersLoaded)
+          };
+        });
+        const fProv = (cp.payload.provider || '').toLowerCase(), fTier = (cp.payload.tier || '').toLowerCase(), fDev = (cp.payload.device || '').toLowerCase();
+        const open = lists.slice().sort((a, b) => (+a.id || 0) - (+b.id || 0)).filter(l => {
+          if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
+          const serverUsed = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
+          const effectiveUsed = Math.max(serverUsed, (l.senders || []).length, Number(recentMap[l.id]) || 0);
+          if (effectiveUsed >= (l.capacity || 1)) return false;
+          if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return false;
+          if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return false;
+          if (fDev && (l.device || '').toLowerCase() !== fDev) return false;
+          return true;
+        });
+        const q = [...parsed];
+        for (const l of open) {
+          if (!q.length) break;
+          const serverUsed = l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length;
+          const effectiveUsed = Math.max(serverUsed, (l.senders || []).length, Number(recentMap[l.id]) || 0);
+          const free = Math.max(0, (l.capacity || 1) - effectiveUsed);
+          for (let k = 0; k < free && q.length; k++) {
+            const e = q.shift();
+            tasks.push({ splitId: l.id, sender: e.sender, domain: e.domain, key: `${e.domain}#${tasks.length + 1}` });
+          }
+        }
+        if (!tasks.length) throw new Error('No open split slots available matching the selected filters.');
+      } else {
+        const splitIds = (cp.payload && cp.payload.splitIds) || [];
+        if (!splitIds.length) throw new Error('Select at least one seed list.');
+        splitIds.forEach(lid => parsed.forEach((e, idx) => tasks.push({ splitId: lid, sender: e.sender, domain: e.domain, key: `${lid}::${e.domain}#${idx + 1}` })));
+      }
+      job.total = tasks.length;
+      cp.stage = 'running'; cp.total = tasks.length; cp.remainingTasks = [...tasks];
+      saveVercelCp(cp);
+    }
+
+    const allResults = [];
+    const listById = new Map(lists.map(l => [String(l.id), l]));
+    let added = job.added, skipped = job.skipped, failed = job.failed;
+    if (tasks.length) {
+      await vercelRunParallelBatches(tasks, 20, job, async chunk => {
+        if (state.vercelCancel) throw new Error('Stopped by user.');
+        job.phase = `Adding ${Math.min(cp.total, job.completed + chunk.length)} / ${cp.total} senders…`;
+        let res = null;
+        for (let retry = 0; retry < 4; retry++) {
+          try {
+            res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, lightweight: true } });
+            break;
+          } catch (err) {
+            const m429 = err.message.match(/HTTP 429.*?(\d+)s/i);
+            if (m429 && retry < 3 && !state.vercelCancel) {
+              const wSec = Math.min(62, Math.max(6, +m429[1] || 30));
+              job.paused = true; job.nextWaveSec = wSec; job.phase = `Warmy rate limit — resuming in ${wSec}s…`;
+              scheduleRender(); await sleepWhileActive(wSec * 1000);
+              continue;
+            }
+            throw err;
+          }
+        }
+        job.apiReqs += chunk.length; cp.apiReqs = job.apiReqs;
+        added += res.added || 0; skipped += res.skipped || 0; failed += res.failed || 0;
+        const filledPairs = [];
+        if (Array.isArray(res.results)) {
+          allResults.push(...res.results);
+          res.results.forEach(r => {
+            if (r.status === 'added') {
+              const target = listById.get(String(r.listId));
+              if (target) {
+                target.senders = target.senders || [];
+                if (!target.senders.some(s => s.email === r.sender)) target.senders.push({ id: null, email: r.sender, domain: r.domain });
+                target.sendersLoaded = true;
+                target.addedSendersAmount = Math.max(target.addedSendersAmount || 0, target.senders.length);
+                filledPairs.push([String(r.listId), target.addedSendersAmount]);
+              } else {
+                filledPairs.push([String(r.listId), 1]);
+              }
+            } else if (r.status === 'failed' && r.error) {
+              cp.lastErrors = (cp.lastErrors || []).concat([`${r.sender}: ${r.error}`]).slice(-5);
+            }
+          });
+        }
+        if (filledPairs.length) markRecentSplits(filledPairs);
+        const doneKeys = new Set(chunk.map(t => `${t.splitId}::${t.key}`));
+        cp.remainingTasks = (cp.remainingTasks || []).filter(t => !doneKeys.has(`${t.splitId}::${t.key}`));
+        job.completed += chunk.length; job.added = added; job.skipped = skipped; job.failed = failed;
+        cp.completed = job.completed; cp.added = added; cp.skipped = skipped; cp.failed = failed;
+        const sec = Math.max(1, (Date.now() - t0) / 1000);
+        job.etaSec = job.completed > 0 ? Math.ceil(((cp.total - job.completed) * sec) / job.completed) : 0;
+        state.overview = rebuildClientOverview(lists);
+        state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview);
+        saveVercelCp(cp);
+        scheduleRender();
+      });
+    }
+    clearVercelCp();
+    job.status = 'done';
+    return { status: 'done', elapsedMs: Date.now() - t0, result: { added, skipped, failed, results: allResults, lastErrors: cp.lastErrors || [] }, overview: state.overview };
+  } catch (err) {
+    clearVercelCp();
+    throw err;
+  }
 }
 
 async function vercelRemoveSenders(payload) {
@@ -1703,12 +2015,13 @@ async function vercelRemoveSenders(payload) {
   const byLid = new Map();
   targets.forEach(t => { if (!byLid.has(t.listId)) byLid.set(t.listId, []); byLid.get(t.listId).push(t); });
   const lids = [...byLid.keys()];
+  clearRecentSplits(lids);
   job.total = targets.length;
   let removed = 0, failed = 0;
   let lists = (state.overview.lists || []).map(l => ({ ...l, senders: [...(l.senders || [])] }));
   for (let i = 0; i < lids.length; ) {
-    const maxBatch = await vercelPaceRequests(Math.min(25, lids.length - i), job);
-    const chunkLids = lids.slice(i, i + maxBatch);
+    const paced = await vercelPaceRequests(Math.min(25, lids.length - i), job);
+    const chunkLids = lids.slice(i, i + paced.take);
     const chunkItems = chunkLids.flatMap(lid => byLid.get(lid));
     const res = await apiJson('/api/warmy/domains/remove', { method: 'POST', body: { items: chunkItems, cachedLists: lists } });
     job.apiReqs += chunkLids.length;
@@ -1857,70 +2170,10 @@ async function vercelDownloadSeeds(splitIds, domains, format, forceRefresh) {
   }
 }
 
-async function runTrackedJob(startPath, payload) {
-  if (!state.config.hasKey && !clientAuthHeaders()['X-Warmy-Key']) {
-    openApiModal();
-    throw new Error('Connect your Warmy API key first.');
-  }
-  startTimer();
+async function pollLocalJob(jid, elapsedAlreadyMs = 0) {
+  startTimer(elapsedAlreadyMs);
   let ok = false;
   try {
-    if (isVercelMode()) {
-      let res;
-      if (startPath.endsWith('/sync')) res = await vercelSyncSplits(payload && payload.splitIds, !!(payload && payload.forceFull));
-      else if (startPath.endsWith('/add')) res = await vercelAddDomains(payload || {});
-      else if (startPath.endsWith('/remove')) res = await vercelRemoveSenders(payload || {});
-      else throw new Error('Unsupported serverless job: ' + startPath);
-      ok = true;
-      return res;
-    }
-    let startRes;
-    try {
-      startRes = await apiJson(startPath, { method: 'POST', body: payload });
-    } catch (firstErr) {
-      if (!/Unknown API route|404/i.test(firstErr.message)) throw firstErr;
-      if (startPath.endsWith('/sync')) {
-        const extra = (payload && payload.extraIds || []).join(',');
-        const ov = await apiJson('/api/warmy/overview' + (extra ? '?extraIds=' + encodeURIComponent(extra) : ''));
-        state.overview = ov;
-        state.lastFetchedAt = Date.now();
-        saveOverviewCache(ov);
-        if (ov.history) state.history = ov.history;
-        scheduleRender();
-        ok = true;
-        return { status: 'done', overview: ov };
-      }
-      if (startPath.endsWith('/add')) {
-        const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: payload });
-        if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); }
-        if (res.history) state.history = res.history;
-        scheduleRender();
-        ok = true;
-        return { status: 'done', result: res, overview: res.overview };
-      }
-      if (startPath.endsWith('/remove')) {
-        const res = await apiJson('/api/warmy/domains/remove', { method: 'POST', body: payload });
-        if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); }
-        if (res.history) state.history = res.history;
-        scheduleRender();
-        ok = true;
-        return { status: 'done', result: res, overview: res.overview };
-      }
-      throw firstErr;
-    }
-    if (!startRes.jobId) {
-      if (startRes.overview) {
-        state.overview = startRes.overview;
-        state.lastFetchedAt = Date.now();
-        saveOverviewCache(startRes.overview);
-      }
-      if (startRes.rateLimit) state.rateLimit = startRes.rateLimit;
-      if (startRes.history) state.history = startRes.history;
-      scheduleRender();
-      ok = true;
-      return startRes;
-    }
-    const jid = startRes.jobId;
     let lastSig = '';
     while (true) {
       const job = await apiJson('/api/jobs/' + jid);
@@ -1946,6 +2199,76 @@ async function runTrackedJob(startPath, payload) {
     stopTimer(ok);
     setTimeout(() => { state.activeJob = null; scheduleRender(); }, 400);
   }
+}
+
+async function runTrackedJob(startPath, payload) {
+  if (!state.config.hasKey && !clientAuthHeaders()['X-Warmy-Key']) {
+    openApiModal();
+    throw new Error('Connect your Warmy API key first.');
+  }
+  if (isVercelMode()) {
+    startTimer();
+    let ok = false;
+    try {
+      let res;
+      if (startPath.endsWith('/sync')) res = await vercelSyncSplits(payload && payload.splitIds, !!(payload && payload.forceFull));
+      else if (startPath.endsWith('/add')) res = await vercelAddDomains(payload || {});
+      else if (startPath.endsWith('/remove')) res = await vercelRemoveSenders(payload || {});
+      else throw new Error('Unsupported serverless job: ' + startPath);
+      ok = true;
+      return res;
+    } finally {
+      stopTimer(ok);
+      setTimeout(() => { state.activeJob = null; scheduleRender(); }, 400);
+    }
+  }
+  let startRes;
+  startTimer();
+  let earlyDone = false;
+  try {
+    try {
+      startRes = await apiJson(startPath, { method: 'POST', body: payload });
+    } catch (firstErr) {
+      if (!/Unknown API route|404/i.test(firstErr.message)) throw firstErr;
+      if (startPath.endsWith('/sync')) {
+        const extra = (payload && payload.extraIds || []).join(',');
+        const ov = await apiJson('/api/warmy/overview' + (extra ? '?extraIds=' + encodeURIComponent(extra) : ''));
+        state.overview = ov; state.lastFetchedAt = Date.now(); saveOverviewCache(ov);
+        if (ov.history) state.history = ov.history;
+        scheduleRender(); earlyDone = true;
+        return { status: 'done', overview: ov };
+      }
+      if (startPath.endsWith('/add')) {
+        const res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: payload });
+        if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); }
+        if (res.history) state.history = res.history;
+        scheduleRender(); earlyDone = true;
+        return { status: 'done', result: res, overview: res.overview };
+      }
+      if (startPath.endsWith('/remove')) {
+        const res = await apiJson('/api/warmy/domains/remove', { method: 'POST', body: payload });
+        if (res.overview) { state.overview = res.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(res.overview); }
+        if (res.history) state.history = res.history;
+        scheduleRender(); earlyDone = true;
+        return { status: 'done', result: res, overview: res.overview };
+      }
+      throw firstErr;
+    }
+    if (!startRes.jobId) {
+      if (startRes.overview) { state.overview = startRes.overview; state.lastFetchedAt = Date.now(); saveOverviewCache(startRes.overview); }
+      if (startRes.rateLimit) state.rateLimit = startRes.rateLimit;
+      if (startRes.history) state.history = startRes.history;
+      scheduleRender(); earlyDone = true;
+      return startRes;
+    }
+  } finally {
+    if (earlyDone || !startRes || !startRes.jobId) {
+      stopTimer(earlyDone);
+      if (!startRes || !startRes.jobId) setTimeout(() => { state.activeJob = null; scheduleRender(); }, 400);
+    }
+  }
+  stopTimer(true);
+  return await pollLocalJob(startRes.jobId, 0);
 }
 
 async function syncSplits(splitIds = [], forceFull = false) {
@@ -2089,8 +2412,13 @@ $('tbRefreshBtn').onclick = $('slSyncBtn').onclick = $('bdSyncBtn').onclick = ()
 $('liveGoRunningBtn').onclick = () => navigate('running-apps');
 $('liveStopBtn').onclick = $('slStopBtn').onclick = $('raStopBtn').onclick = async () => {
   state.vercelCancel = true;
+  clearVercelCp();
   if (state.activeJob && !String(state.activeJob.id).startsWith('vercel-')) {
     await apiJson('/api/jobs/cancel/' + state.activeJob.id, { method: 'POST' }).catch(() => {});
+  } else if (state.activeJob && String(state.activeJob.id).startsWith('vercel-')) {
+    state.activeJob = null;
+    stopTimer(false);
+    scheduleRender();
   }
 };
 
@@ -2208,9 +2536,13 @@ $('slAddSenderBtn').onclick = () => {
   const lists = state.overview.lists || [];
   $('asTargetSplit').innerHTML = `<option value="auto">Auto-assign to open Warmy splits</option>` +
     lists.map(l => `<option value="${esc(l.id)}">#${esc(l.id)} · ${esc(l.name)} (${(l.senders || []).length}/${l.capacity || 1})</option>`).join('');
+  if ($('asRepeat')) $('asRepeat').value = '1';
   $('asMsg').innerHTML = '';
   $('addSenderModal').hidden = false;
 };
+document.querySelectorAll('[data-as-rep]').forEach(btn => {
+  btn.onclick = () => { if ($('asRepeat')) $('asRepeat').value = btn.dataset.asRep; };
+});
 $('closeAddSenderBtn').onclick = $('cancelAddSenderBtn').onclick = () => { $('addSenderModal').hidden = true; };
 $('addSenderForm').onsubmit = async e => {
   e.preventDefault();
@@ -2218,12 +2550,15 @@ $('addSenderForm').onsubmit = async e => {
   const subBtn = $('addSenderForm').querySelector('button[type="submit"]');
   if (subBtn) subBtn.disabled = true;
   const target = $('asTargetSplit').value;
+  const asRep = Math.min(500, Math.max(1, parseInt($('asRepeat') && $('asRepeat').value, 10) || 1));
+  const asEntries = parseDomainsSeq($('asDomains').value, $('defaultPrefix').value, asRep);
+  const asText = asEntries.length ? asEntries.map(x => x.sender).join('\n') : $('asDomains').value;
   $('asMsg').innerHTML = '<div style="font-size:12px;color:var(--mute)">Adding to Warmy…</div>';
   try {
     const job = await runTrackedJob('/api/jobs/add', {
       autoAssignOpen: target === 'auto',
       splitIds: target === 'auto' ? [] : [target],
-      domainText: $('asDomains').value,
+      domainText: asText,
       skipConnected: true,
       cachedLists: buildClientSplitCache()
     });
@@ -2282,8 +2617,93 @@ $('bdDlAllBtn').onclick = () => {
   }
 };
 
+function getAddDefRepeat() {
+  return Math.min(500, Math.max(1, parseInt($('addDefaultRepeat') && $('addDefaultRepeat').value, 10) || 1));
+}
+function rewriteAddBoxFromGroups(groups) {
+  $('addDomainsBox').value = groups.map(g => g.count > 1 ? `${g.rawLabel} x${g.count}` : g.rawLabel).join('\n');
+  scheduleRender();
+}
+function getFilteredFreeSlotCount() {
+  const lists = state.overview.lists || [];
+  const fProv = ($('addProvFilter').value || '').toLowerCase();
+  const fTier = ($('addTierFilter').value || '').toLowerCase();
+  const fDev = ($('addDevFilter').value || '').toLowerCase();
+  const recentMap = getRecentSplitsMap();
+  let free = 0;
+  lists.forEach(l => {
+    if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return;
+    if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return;
+    if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return;
+    if (fDev && (l.device || '').toLowerCase() !== fDev) return;
+    const baseUsed = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
+    const used = Math.max(baseUsed, Number(recentMap[l.id]) || 0);
+    free += Math.max(0, (l.capacity || 1) - used);
+  });
+  return free;
+}
+document.querySelectorAll('[data-rep-preset]').forEach(btn => {
+  btn.onclick = () => {
+    const n = Math.min(500, Math.max(1, parseInt(btn.dataset.repPreset, 10) || 1));
+    $('addDefaultRepeat').value = String(n);
+    const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, n);
+    if (groups.length) {
+      groups.forEach(g => { g.count = n; });
+      rewriteAddBoxFromGroups(groups);
+    } else {
+      scheduleRender();
+    }
+  };
+});
+$('spreadEvenlyBtn').onclick = () => {
+  const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, 1);
+  if (!groups.length) return;
+  const free = getFilteredFreeSlotCount();
+  if (free <= 0) { alert('No open slots match current filters (click Sync or Check Space first).'); return; }
+  const base = Math.floor(free / groups.length);
+  const rem = free % groups.length;
+  groups.forEach((g, idx) => { g.count = Math.max(1, base + (idx < rem ? 1 : 0)); });
+  $('addDefaultRepeat').value = '1';
+  rewriteAddBoxFromGroups(groups);
+};
+$('clearAddBoxBtn').onclick = () => {
+  $('addDomainsBox').value = '';
+  $('addDefaultRepeat').value = '1';
+  $('addDomainsResult').innerHTML = '';
+  scheduleRender();
+};
+$('domRepeatRows').onclick = e => {
+  const dec = e.target.closest('[data-rep-dec]');
+  const inc = e.target.closest('[data-rep-inc]');
+  const del = e.target.closest('[data-rep-del]');
+  if (!dec && !inc && !del) return;
+  const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, getAddDefRepeat());
+  if (dec) {
+    const idx = +dec.dataset.repDec;
+    if (groups[idx]) { groups[idx].count = Math.max(1, groups[idx].count - 1); rewriteAddBoxFromGroups(groups); }
+  } else if (inc) {
+    const idx = +inc.dataset.repInc;
+    if (groups[idx]) { groups[idx].count = Math.min(500, groups[idx].count + 1); rewriteAddBoxFromGroups(groups); }
+  } else if (del) {
+    const idx = +del.dataset.repDel;
+    groups.splice(idx, 1);
+    rewriteAddBoxFromGroups(groups);
+  }
+};
+$('domRepeatRows').onchange = e => {
+  const inp = e.target.closest('[data-rep-inp]');
+  if (!inp) return;
+  const idx = +inp.dataset.repInp;
+  const val = Math.min(500, Math.max(1, parseInt(inp.value, 10) || 1));
+  const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, getAddDefRepeat());
+  if (groups[idx]) {
+    groups[idx].count = val;
+    rewriteAddBoxFromGroups(groups);
+  }
+};
+
 $('checkEmptyBtn').onclick = () => syncSplits([]);
-$('addDomainsBox').oninput = $('defaultPrefix').oninput = $('addTargetSplit').onchange = $('addProvFilter').onchange = $('addTierFilter').onchange = $('addDevFilter').onchange = () => scheduleRender(90);
+$('addDomainsBox').oninput = $('defaultPrefix').oninput = $('addDefaultRepeat').oninput = $('addTargetSplit').onchange = $('addProvFilter').onchange = $('addTierFilter').onchange = $('addDevFilter').onchange = () => scheduleRender(90);
 $('importCsvBtn').onclick = () => $('importCsvFile').click();
 $('importCsvFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -2295,7 +2715,7 @@ $('importCsvFile').onchange = async e => {
 $('submitAddDomainsBtn').onclick = async () => {
   if (state.activeJob && state.activeJob.status === 'running') return;
   const target = $('addTargetSplit').value;
-  const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value);
+  const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value, getAddDefRepeat());
   if (!entries.length) return;
   $('submitAddDomainsBtn').disabled = true;
   const domText = entries.map(e => e.sender).join('\n');
@@ -2322,6 +2742,35 @@ $('submitAddDomainsBtn').onclick = async () => {
   }
 };
 
+async function resumeVercelCheckpoint(cp) {
+  if (!cp || !cp.status || cp.status !== 'running') return;
+  if (!acquireVercelLock()) return;
+  const elapsedAlready = Math.max(0, Date.now() - (cp.startedAt || Date.now()));
+  startTimer(elapsedAlready);
+  let ok = false;
+  try {
+    let job;
+    if (cp.type === 'sync') {
+      job = await vercelSyncSplits(cp.splitIds || [], !!cp.forceFull, cp);
+    } else if (cp.type === 'add') {
+      job = await vercelAddDomains(cp.payload || {}, cp);
+      const r = (job && job.result) || {};
+      if ($('addDomainsResult')) {
+        const errs = (r.lastErrors || []).slice(0, 3).join(' | ');
+        $('addDomainsResult').innerHTML = `<div class="${r.failed ? 'err-box' : 'ok-box'}">Resumed &amp; finished in ⏱ ${fmtDur(job.elapsedMs)}: Added ${r.added || 0}, skipped ${r.skipped || 0}, failed ${r.failed || 0}.${errs ? ' (' + esc(errs) + ')' : ''}</div>`;
+      }
+    }
+    ok = true;
+  } catch (err) {
+    if ($('addDomainsResult') && cp.type === 'add' && !/Stopped by user/i.test(err.message)) {
+      $('addDomainsResult').innerHTML = `<div class="err-box">${esc(err.message)}</div>`;
+    }
+  } finally {
+    stopTimer(ok);
+    setTimeout(() => { state.activeJob = null; scheduleRender(); }, 400);
+  }
+}
+
 // Bootstrap
 (async function init() {
   loadOverviewCache();
@@ -2336,7 +2785,28 @@ $('submitAddDomainsBtn').onclick = async () => {
     navigate(state.route, false);
 
     if (cfg.hasKey || clientAuthHeaders()['X-Warmy-Key']) {
-      // If no cached overview yet, auto-sync immediately; otherwise show cached instantly and refresh RPM status
+      if (!isVercelMode()) {
+        const act = await apiJson('/api/processes/active').catch(() => null);
+        if (act && Array.isArray(act.active) && act.active.length) {
+          const activeJob = act.active[0];
+          state.activeJob = activeJob;
+          if (act.rateLimit) state.rateLimit = act.rateLimit;
+          scheduleRender();
+          const doneJob = await pollLocalJob(activeJob.id, activeJob.elapsedMs || 0).catch(() => null);
+          if (doneJob && doneJob.type === 'add' && $('addDomainsResult')) {
+            const r = doneJob.result || {};
+            $('addDomainsResult').innerHTML = `<div class="${r.failed ? 'err-box' : 'ok-box'}">Resumed &amp; finished in ⏱ ${fmtDur(doneJob.elapsedMs)}: Added ${r.added || 0}, skipped ${r.skipped || 0}, failed ${r.failed || 0}.</div>`;
+          }
+          return;
+        }
+      } else {
+        const cp = loadVercelCp();
+        if (cp) {
+          await resumeVercelCheckpoint(cp);
+          return;
+        }
+      }
+      // If no active running job to resume and no cached overview yet, auto-sync immediately
       if (!(state.overview.lists && state.overview.lists.length)) {
         syncSplits([]);
       }
