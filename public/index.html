@@ -206,7 +206,7 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
       <div class="brand-mark"><i></i><i></i><i></i></div>
       <div>
         <div class="brand-name">WarmyGenerator</div>
-        <div class="brand-sub">Seed Studio · v1.1.1</div>
+        <div class="brand-sub">Seed Studio · v1.2.0</div>
       </div>
     </div>
 
@@ -533,7 +533,8 @@ label.fld{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:
                   <span>Paste Domains / Senders</span>
                   <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
                     <span style="color:var(--mute);font-weight:500">Set all:</span>
-                    <input id="addDefaultRepeat" type="number" min="1" max="500" value="1" style="width:50px;padding:2px 5px;font-size:12px;text-align:center;font-weight:700" title="Default repeat for lines without xN">
+                    <input id="addDefaultRepeat" type="number" min="1" max="500" value="1" style="width:48px;padding:2px 5px;font-size:12px;text-align:center;font-weight:700" title="Enter count and click Apply to set every row">
+                    <button type="button" id="applyRepAllBtn" class="btn btn-sm">Apply</button>
                     <button type="button" class="btn btn-sm" data-rep-preset="1">×1</button>
                     <button type="button" class="btn btn-sm" data-rep-preset="2">×2</button>
                     <button type="button" class="btn btn-sm" data-rep-preset="5">×5</button>
@@ -780,12 +781,64 @@ let state = {
   debTimer: 0
 };
 
-// LocalStorage index caching (mirrors WarmyGenerator's indexed splits cache)
+// LocalStorage index caching (debounced to prevent UI lag) + IndexedDB bulk seed store
 const CACHE_KEY = 'warmyGeneratorCache_v1';
+let _ovSaveTimer = 0, _pendingOvSave = null;
 function saveOverviewCache(ov) {
   try {
     if (!ov || !Array.isArray(ov.lists) || !ov.lists.length) return;
+    _pendingOvSave = null;
     localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), overview: ov }));
+  } catch (e) {}
+}
+function scheduleSaveOverviewCache(ov, immediate = false) {
+  _pendingOvSave = ov;
+  clearTimeout(_ovSaveTimer);
+  if (immediate) { saveOverviewCache(ov); return; }
+  _ovSaveTimer = setTimeout(() => { if (_pendingOvSave) saveOverviewCache(_pendingOvSave); }, 1500);
+}
+function flushOverviewCache() {
+  clearTimeout(_ovSaveTimer);
+  if (_pendingOvSave) saveOverviewCache(_pendingOvSave);
+}
+function openSeedIdb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('No IDB')); return; }
+    const req = indexedDB.open('warmy_seed_studio_v1', 1);
+    req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv'); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbGetSeedCache() {
+  try {
+    const legacy = localStorage.getItem('w_seed_cache_v1');
+    if (legacy) {
+      const parsed = JSON.parse(legacy) || {};
+      localStorage.removeItem('w_seed_cache_v1');
+      await idbSetSeedCache(parsed).catch(() => {});
+      return parsed;
+    }
+  } catch (e) {}
+  try {
+    const db = await openSeedIdb();
+    return await new Promise(resolve => {
+      const tx = db.transaction('kv', 'readonly');
+      const r = tx.objectStore('kv').get('seeds_v1');
+      r.onsuccess = () => resolve(r.result || {});
+      r.onerror = () => resolve({});
+    });
+  } catch (e) { return {}; }
+}
+async function idbSetSeedCache(store) {
+  try {
+    const db = await openSeedIdb();
+    await new Promise(resolve => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(store || {}, 'seeds_v1');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
   } catch (e) {}
 }
 function loadOverviewCache() {
@@ -954,8 +1007,10 @@ function buildClientSplitCache() {
     }));
 }
 
-// Compute flattened pre-added sender rows (with Seed 01_domain (1).csv naming & copy index!)
+// Compute flattened pre-added sender rows (memoized per overview snapshot so render/typing stays instant)
+let _flatCacheOv = null, _flatCacheRows = [];
 function buildFlattenedRows() {
+  if (_flatCacheOv === state.overview && _flatCacheRows) return _flatCacheRows;
   const lists = state.overview.lists || [];
   const domCopyCount = new Map();
   const domCopySeq = new Map();
@@ -995,6 +1050,8 @@ function buildFlattenedRows() {
       });
     });
   });
+  _flatCacheOv = state.overview;
+  _flatCacheRows = allRows;
   return allRows;
 }
 
@@ -1060,6 +1117,129 @@ function parseDomainsSeq(rawText, prefix, defRepeat = 1) {
     }
   });
   return entries;
+}
+
+function updateLiveJobUi() {
+  const job = state.activeJob;
+  const rl = state.rateLimit || (state.overview && state.overview.summary && state.overview.summary.rateLimit) || { used: 0, limit: 56, free: 56, queued: 0, paused: false, nextQueueSec: 0 };
+  if ($('pillRpm')) $('pillRpm').textContent = `${rl.used}/${rl.limit} RPM`;
+  const running = job && job.status === 'running';
+  if (running) {
+    $('liveBanner').hidden = false;
+    $('navRunningBadge').hidden = false;
+    const pct = job.total > 0 ? Math.round(job.completed / job.total * 100) : 0;
+    $('liveBannerTitle').textContent = job.title || 'Syncing Warmy Splits';
+    $('liveBannerTag').textContent = `${job.paused ? 'Paused' : 'Running'} · ${job.completed}/${job.total || '?'} (${pct}%)`;
+    $('liveBannerEta').textContent = `ETA ~${fmtShortEta(job.etaSec)} · ⏱ ${fmtDur(job.elapsedMs)}`;
+  } else {
+    $('liveBanner').hidden = true;
+    $('navRunningBadge').hidden = true;
+  }
+  if (state.route === 'seed-lists') {
+    const syncRunning = running && job.type === 'sync';
+    const dlRunning = running && job.type === 'download';
+    $('slSyncBtn').disabled = !!(syncRunning || dlRunning);
+    $('slSyncBtn').textContent = syncRunning ? `⟳ Syncing (${job.completed}/${job.total})` : '⟳ Sync Now';
+    $('slStopBtn').hidden = !syncRunning;
+    $('slDownloadAllBtn').disabled = !!dlRunning;
+    if (syncRunning || dlRunning) {
+      $('slWaveCard').hidden = false;
+      $('slWaveRpm').textContent = `${rl.used}/${rl.limit} req/min`;
+      $('slWaveCount').textContent = `${job.completed}/${job.total} ${dlRunning ? 'downloaded' : 'synced'}`;
+      $('slWaveEta').textContent = `ETA: ${fmtShortEta(job.etaSec)}`;
+      $('slWaveMsg').textContent = job.phase || '';
+      $('slWaveBar').style.width = (job.total > 0 ? Math.round(job.completed / job.total * 100) : 0) + '%';
+      $('slFlipClock').innerHTML = flipClockHTML(rl.nextQueueSec || job.nextWaveSec || 0, 'NEXT WAVE IN');
+    } else {
+      $('slWaveCard').hidden = true;
+    }
+  }
+  if (state.route === 'bulk-download') {
+    const dlRunning = running && job.type === 'download';
+    if (dlRunning && $('bdShowingPill')) $('bdShowingPill').textContent = `${job.completed}/${job.total} fetched · ETA ${fmtShortEta(job.etaSec)}`;
+    if ($('bdDlAllBtn')) $('bdDlAllBtn').disabled = !!dlRunning;
+    const addRunning = running && job.type === 'add';
+    if ($('submitAddDomainsBtn') && addRunning) {
+      $('submitAddDomainsBtn').textContent = `Adding (${job.completed}/${job.total})…`;
+      $('submitAddDomainsBtn').disabled = true;
+    }
+  }
+  if (state.route === 'running-apps') {
+    $('raActivePill').textContent = running ? '● 1 Active in Background' : 'Idle';
+    $('raActivePill').className = 'stat-pill ' + (running ? 'rose' : 'mint');
+    $('raJobCard').hidden = !running;
+    if (running) {
+      $('raJobTitle').textContent = '● ' + (job.title || 'Running Task');
+      $('raJobEta').textContent = 'ETA: ' + fmtShortEta(job.etaSec);
+      $('raJobBar').style.width = (job.total > 0 ? Math.round(job.completed / job.total * 100) : 0) + '%';
+      $('raJobSub').textContent = `${job.completed} / ${job.total} splits processed · ${job.apiReqs || 0} API reqs${job.paused ? ' · ' + job.phase : ''}`;
+    }
+    $('raWaveDesc').textContent = rl.paused
+      ? `Rate limit reached (${rl.used}/${rl.limit} req/min) — waiting for next wave`
+      : `Fetching wave active — counting requests toward ${rl.limit} req/min limit`;
+    $('raWaveStats').textContent = `${rl.used} / ${rl.limit} req/min used · ${rl.free} slots free · ${rl.queued || 0} queued`;
+    $('raFlipClock').innerHTML = flipClockHTML(rl.nextQueueSec || (job ? job.nextWaveSec : 0) || 0, rl.paused ? 'NEXT START IN' : 'WAVE ACTIVE');
+  }
+}
+
+let _lastTargetListsRef = null;
+function renderAddQueueOnly() {
+  const lists = state.overview.lists || [];
+  const fProv = ($('addProvFilter').value || '').toLowerCase();
+  const fTier = ($('addTierFilter').value || '').toLowerCase();
+  const fDev = ($('addDevFilter').value || '').toLowerCase();
+  const recentMap = getRecentSplitsMap();
+  const openSplits = lists
+    .slice()
+    .sort((a, b) => (+a.id || 0) - (+b.id || 0))
+    .filter(l => {
+      if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
+      const baseUsed = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
+      const used = Math.max(baseUsed, Number(recentMap[l.id]) || 0);
+      if (used >= (l.capacity || 1)) return false;
+      if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return false;
+      if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return false;
+      if (fDev && (l.device || '').toLowerCase() !== fDev) return false;
+      return true;
+    });
+  const openSlotList = [];
+  let freeMatchSlots = 0;
+  openSplits.forEach(l => {
+    const baseUsed = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
+    const used = Math.max(baseUsed, Number(recentMap[l.id]) || 0);
+    const free = Math.max(0, (l.capacity || 1) - used);
+    freeMatchSlots += free;
+    for (let k = 0; k < free; k++) openSlotList.push(l);
+  });
+  $('emptySpaceBreakdown').textContent = `Open slots ready for auto-assignment: ${freeMatchSlots} (${openSplits.length}/${lists.length} splits open matching filters)`;
+
+  const ts = $('addTargetSplit');
+  const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, 1);
+  const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value, 1);
+  const uniqDoms = new Set(entries.map(e => e.domain)).size;
+  const job = state.activeJob;
+  const addRunning = job && job.status === 'running' && job.type === 'add';
+  $('addQueuedCount').textContent = `${entries.length} queued`;
+  $('seqQueueHeader').textContent = `Given Sequence Queue (${entries.length} total across ${uniqDoms} unique domains)`;
+  $('toAddLbl').textContent = `To Add: ${entries.length}`;
+  $('submitAddDomainsBtn').textContent = addRunning ? `Adding (${job.completed}/${job.total})…` : `Add Domains to Warmy (${entries.length})`;
+  $('submitAddDomainsBtn').disabled = entries.length === 0 || !!addRunning;
+
+  if ($('domRepeatRows')) renderRepeatRows($('domRepeatRows'), $('domRepeatTotalLbl'), groups, entries.length);
+
+  if (entries.length) {
+    $('seqQueueList').innerHTML = entries.slice(0, 150).map((e, i) => {
+      const pal = domainPalette(e.domain);
+      const targetSplit = ts.value === 'auto' ? openSlotList[i] : lists.find(l => l.id === ts.value);
+      const targetTxt = targetSplit ? `→ Split #${targetSplit.id}` : '→ (No open split)';
+      return `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)">
+        <span><b>${i + 1}.</b> <span class="dom-pill" style="background:${pal.pillBg};border-color:${pal.pillBorder};color:${pal.pillText};padding:1px 8px">${esc(e.sender)}</span></span>
+        <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px">${esc(targetTxt)}</span>
+      </div>`;
+    }).join('') + (entries.length > 150 ? `<div style="font-size:11px;color:var(--mute);padding:6px 0">+${entries.length - 150} more queued in series</div>` : '');
+  } else {
+    $('seqQueueList').innerHTML = 'Paste domains or sender emails on the left (supports <code>domain.com x5</code>, 2-column Excel paste, or the rows below) to preview the exact adding sequence.';
+  }
 }
 
 function renderAll() {
@@ -1303,7 +1483,7 @@ function renderAll() {
       $('slThead').innerHTML = `<tr><th>Domain</th><th>Times Added</th><th>Senders</th><th>Warmy Splits</th><th style="text-align:right">Action</th></tr>`;
       const byD = new Map();
       filteredRows.forEach(r => { if (!byD.has(r.domain)) byD.set(r.domain, []); byD.get(r.domain).push(r); });
-      $('slTbody').innerHTML = [...byD.entries()].map(([dom, arr]) => {
+      $('slTbody').innerHTML = [...byD.entries()].slice(0, state.rowLimit).map(([dom, arr]) => {
         const pal = domainPalette(dom);
         const uniqS = [...new Set(arr.map(x => x.email))];
         return `<tr style="background:${pal.rowBg}">
@@ -1381,69 +1561,20 @@ function renderAll() {
       const fProv = ($('addProvFilter').value || '').toLowerCase();
       const fTier = ($('addTierFilter').value || '').toLowerCase();
       const fDev = ($('addDevFilter').value || '').toLowerCase();
-      const recentMap = getRecentSplitsMap();
-      const openSplits = lists
-        .slice()
-        .sort((a, b) => (+a.id || 0) - (+b.id || 0))
-        .filter(l => {
-          if (l.expiredAt && Date.parse(l.expiredAt) <= Date.now()) return false;
-          const baseUsed = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
-          const used = Math.max(baseUsed, Number(recentMap[l.id]) || 0);
-          if (used >= (l.capacity || 1)) return false;
-          if (fProv && !matchProviderFilter(l.provider, l.tier, l.name, fProv)) return false;
-          if (fTier && !`${l.tier} ${l.name}`.toLowerCase().includes(fTier)) return false;
-          if (fDev && (l.device || '').toLowerCase() !== fDev) return false;
-          return true;
-        });
-      const openSlotList = [];
-      openSplits.forEach(l => {
-        const baseUsed = l.sendersLoaded ? (l.senders || []).length : (l.addedSendersAmount != null ? l.addedSendersAmount : (l.senders || []).length);
-        const used = Math.max(baseUsed, Number(recentMap[l.id]) || 0);
-        const free = Math.max(0, (l.capacity || 1) - used);
-        for (let k = 0; k < free; k++) openSlotList.push(l);
-      });
       $('emptySpaceCards').innerHTML = `
         <div class="kpi mint"><div class="kpi-top"><span>Empty Seed Slots</span></div><div class="kpi-val">${freeSlots}</div></div>
-        <div class="kpi"><div class="kpi-top"><span>Open Splits</span></div><div class="kpi-val">${openSplits.length} <small style="font-size:13px;color:var(--mute)">/ ${totalLists}</small></div></div>
+        <div class="kpi"><div class="kpi-top"><span>Open Splits</span></div><div class="kpi-val">${lists.filter(l => (l.senders || []).length < (l.capacity || 1)).length} <small style="font-size:13px;color:var(--mute)">/ ${totalLists}</small></div></div>
         <div class="kpi cream"><div class="kpi-top"><span>Full Splits</span></div><div class="kpi-val" style="color:#8A5A19">${fullSlots}</div></div>
         <div class="kpi"><div class="kpi-top"><span>Used / Capacity</span><span class="kpi-chip">${usedPct}%</span></div><div class="kpi-val">${fullSlots} <small style="font-size:13px;color:var(--mute)">/ ${totalSlots}</small></div><div class="bar-track"><div class="bar-fill" style="width:${usedPct}%"></div></div></div>
       `;
-      $('emptySpaceBreakdown').textContent = `Open slots ready for auto-assignment: ${freeSlots} (${openSplits.length}/${totalLists} splits open)`;
-
-      const ts = $('addTargetSplit'), curTs = ts.value;
-      ts.innerHTML = `<option value="auto">Auto-assign to open splits (${freeSlots} slots free)</option>` +
-        lists.map(l => `<option value="${esc(l.id)}">#${esc(l.id)} · ${esc(l.name)} (${esc(l.device)}) — ${(l.senders || []).length}/${l.capacity || 1}</option>`).join('');
-      if ([...ts.options].some(o => o.value === curTs)) ts.value = curTs;
-
-      const defRep = getAddDefRepeat();
-      const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, defRep);
-      const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value, defRep);
-      const uniqDoms = new Set(entries.map(e => e.domain)).size;
-      const addRunning = job && job.status === 'running' && job.type === 'add';
-      $('addQueuedCount').textContent = `${entries.length} queued`;
-      $('seqQueueHeader').textContent = `Given Sequence Queue (${entries.length} total across ${uniqDoms} unique domains)`;
-      $('toAddLbl').textContent = `To Add: ${entries.length}`;
-      $('submitAddDomainsBtn').textContent = addRunning ? `Adding (${job.completed}/${job.total})…` : `Add Domains to Warmy (${entries.length})`;
-      $('submitAddDomainsBtn').disabled = entries.length === 0 || !!addRunning;
-
-      const repRows = $('domRepeatRows');
-      if (repRows) {
-        renderRepeatRows(repRows, $('domRepeatTotalLbl'), groups, entries.length);
+      if (_lastTargetListsRef !== state.overview) {
+        _lastTargetListsRef = state.overview;
+        const ts = $('addTargetSplit'), curTs = ts.value;
+        ts.innerHTML = `<option value="auto">Auto-assign to open splits (${freeSlots} slots free)</option>` +
+          lists.map(l => `<option value="${esc(l.id)}">#${esc(l.id)} · ${esc(l.name)} (${esc(l.device)}) — ${(l.senders || []).length}/${l.capacity || 1}</option>`).join('');
+        if ([...ts.options].some(o => o.value === curTs)) ts.value = curTs;
       }
-
-      if (entries.length) {
-        $('seqQueueList').innerHTML = entries.slice(0, 150).map((e, i) => {
-          const pal = domainPalette(e.domain);
-          const targetSplit = ts.value === 'auto' ? openSlotList[i] : lists.find(l => l.id === ts.value);
-          const targetTxt = targetSplit ? `→ Split #${targetSplit.id}` : '→ (No open split)';
-          return `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)">
-            <span><b>${i + 1}.</b> <span class="dom-pill" style="background:${pal.pillBg};border-color:${pal.pillBorder};color:${pal.pillText};padding:1px 8px">${esc(e.sender)}</span></span>
-            <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px">${esc(targetTxt)}</span>
-          </div>`;
-        }).join('');
-      } else {
-        $('seqQueueList').innerHTML = 'Paste domains or sender emails on the left (supports <code>domain.com x5</code>, 2-column Excel paste, or the steppers below) to preview the exact adding sequence.';
-      }
+      renderAddQueueOnly();
     }
   }
 
@@ -1602,7 +1733,7 @@ function getRecentSplitsMap() {
     let dirty = false;
     Object.keys(raw).forEach(lid => {
       const it = raw[lid];
-      if (it && it.ts && now - it.ts < 90000 && it.used > 0) out[lid] = it.used;
+      if (it && it.ts && now - it.ts < 900000 && it.used > 0) out[lid] = it.used;
       else dirty = true;
     });
     if (dirty) {
@@ -1618,7 +1749,7 @@ function markRecentSplits(pairs) {
     const raw = JSON.parse(localStorage.getItem(VERCEL_RECENT_KEY) || '{}') || {};
     const now = Date.now();
     pairs.forEach(([lid, used]) => {
-      const prev = raw[lid] && (now - raw[lid].ts < 90000) ? raw[lid].used : 0;
+      const prev = raw[lid] && (now - raw[lid].ts < 900000) ? raw[lid].used : 0;
       raw[String(lid)] = { used: Math.max(prev, used), ts: now };
     });
     localStorage.setItem(VERCEL_RECENT_KEY, JSON.stringify(raw));
@@ -1672,8 +1803,8 @@ function releaseVercelLock() {
     if (!cur || cur.tabId === TAB_ID) localStorage.removeItem(VERCEL_LOCK_KEY);
   } catch (e) {}
 }
-window.addEventListener('pagehide', releaseVercelLock);
-window.addEventListener('beforeunload', releaseVercelLock);
+window.addEventListener('pagehide', () => { flushOverviewCache(); releaseVercelLock(); });
+window.addEventListener('beforeunload', () => { flushOverviewCache(); releaseVercelLock(); });
 
 async function sleepWhileActive(ms) {
   let rem = Math.max(0, ms);
@@ -1686,7 +1817,28 @@ async function sleepWhileActive(ms) {
   }
 }
 
-async function vercelPaceRequests(needCount, job) {
+function adjustVercelRpmStamp(paced, actualReqs) {
+  const doneAt = Date.now();
+  const extra = Math.max(0, (Number(actualReqs) || 0) - (paced.take || 0));
+  let shifted = 0;
+  for (let k = 0; k < _vRpmLog.length && shifted < (paced.take || 0); k++) {
+    if (_vRpmLog[k] === paced.stamp) { _vRpmLog[k] = doneAt; shifted++; }
+  }
+  for (let k = 0; k < extra; k++) _vRpmLog.push(doneAt);
+  _vRpmLog.sort((a, b) => a - b);
+  while (_vRpmLog.length > 140) _vRpmLog.shift();
+  saveVercelRpmLog();
+}
+function padRpmCooldown(waitSec) {
+  const now = Date.now();
+  const limit = 56;
+  const anchor = now - Math.max(0, (62 - waitSec) * 1000);
+  while (_vRpmLog.length < limit) _vRpmLog.push(anchor);
+  _vRpmLog.sort((a, b) => a - b);
+  saveVercelRpmLog();
+}
+
+async function vercelPaceRequests(needCount, job, opts = {}) {
   const limit = Math.max(10, Math.min(56, (state.config && state.config.rpmLimit) ? Math.min(56, state.config.rpmLimit) : 56));
   while (!state.vercelCancel) {
     touchVercelLock();
@@ -1694,7 +1846,8 @@ async function vercelPaceRequests(needCount, job) {
     while (_vRpmLog.length && now - _vRpmLog[0] >= VERCEL_RPM_WINDOW_MS) _vRpmLog.shift();
     const free = Math.max(0, limit - _vRpmLog.length);
     state.rateLimit = { used: _vRpmLog.length, limit, free, queued: free < needCount ? needCount : 0, paused: free < 1, nextQueueSec: _vRpmLog.length ? Math.max(1, Math.ceil((VERCEL_RPM_WINDOW_MS - (now - _vRpmLog[0])) / 1000)) : 0 };
-    if (free >= Math.min(needCount, 12) || free >= needCount) {
+    const minNeeded = opts.strictSingle ? 1 : Math.min(needCount, 12);
+    if (free >= minNeeded || (needCount > 0 && free >= needCount)) {
       job.paused = false; job.nextWaveSec = 0;
       const take = Math.min(needCount, free);
       recordVercelRpmSlots(take, now);
@@ -1703,7 +1856,7 @@ async function vercelPaceRequests(needCount, job) {
     const waitSec = _vRpmLog.length ? Math.max(1, Math.ceil((VERCEL_RPM_WINDOW_MS - (now - _vRpmLog[0])) / 1000)) : 1;
     job.paused = true; job.nextWaveSec = waitSec;
     job.phase = `Paused (${limit} req/min wave limit) — next queue in ${waitSec}s`;
-    scheduleRender();
+    updateLiveJobUi();
     await sleepWhileActive(400);
   }
   throw new Error('Stopped by user.');
@@ -1827,13 +1980,15 @@ async function vercelSyncSplits(splitIds, forceFull, resumeCp = null) {
         const sec = Math.max(1, (Date.now() - t0) / 1000);
         job.etaSec = job.completed > 0 ? Math.ceil(((cp.total - job.completed) * sec) / job.completed) : 0;
         state.overview = rebuildClientOverview(lists);
-        state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview);
+        state.lastFetchedAt = Date.now(); scheduleSaveOverviewCache(state.overview);
         saveVercelCp(cp);
-        scheduleRender();
+        updateLiveJobUi();
       });
     }
     clearVercelCp();
+    flushOverviewCache();
     job.status = 'done'; job.completed = job.total;
+    scheduleRender();
     return { status: 'done', elapsedMs: Date.now() - t0, overview: state.overview };
   } catch (err) {
     clearVercelCp();
@@ -1934,63 +2089,103 @@ async function vercelAddDomains(payload, resumeCp = null) {
     const allResults = [];
     const listById = new Map(lists.map(l => [String(l.id), l]));
     let added = job.added, skipped = job.skipped, failed = job.failed;
-    if (tasks.length) {
-      await vercelRunParallelBatches(tasks, 20, job, async chunk => {
-        if (state.vercelCancel) throw new Error('Stopped by user.');
-        job.phase = `Adding ${Math.min(cp.total, job.completed + chunk.length)} / ${cp.total} senders…`;
-        let res = null;
-        for (let retry = 0; retry < 4; retry++) {
-          try {
-            res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, lightweight: true } });
-            break;
-          } catch (err) {
-            const m429 = err.message.match(/HTTP 429.*?(\d+)s/i);
-            if (m429 && retry < 3 && !state.vercelCancel) {
-              const wSec = Math.min(62, Math.max(6, +m429[1] || 30));
-              job.paused = true; job.nextWaveSec = wSec; job.phase = `Warmy rate limit — resuming in ${wSec}s…`;
-              scheduleRender(); await sleepWhileActive(wSec * 1000);
-              continue;
-            }
-            throw err;
+    let queue = [...tasks];
+    while (queue.length && !state.vercelCancel) {
+      const paced = await vercelPaceRequests(Math.min(12, queue.length), job, { strictSingle: true });
+      const chunk = queue.slice(0, Math.min(12, paced.take));
+      const chunkStart = job.completed + 1;
+      const chunkEnd = Math.min(cp.total, job.completed + chunk.length);
+      job.phase = `Adding ${chunkStart}–${chunkEnd} / ${cp.total} in ascending series…`;
+      updateLiveJobUi();
+
+      let res = null;
+      for (let retry = 0; retry < 4; retry++) {
+        try {
+          res = await apiJson('/api/warmy/domains/add', { method: 'POST', body: { assignments: chunk, lightweight: true } });
+          break;
+        } catch (err) {
+          const m429 = err.message.match(/HTTP 429.*?(\d+)s/i);
+          if (m429 && retry < 3 && !state.vercelCancel) {
+            const wSec = Math.min(62, Math.max(8, +m429[1] || 30));
+            padRpmCooldown(wSec);
+            job.paused = true; job.nextWaveSec = wSec; job.phase = `Warmy rate limit — resuming in ${wSec}s…`;
+            updateLiveJobUi(); await sleepWhileActive(wSec * 1000);
+            job.paused = false; job.nextWaveSec = 0;
+            continue;
           }
+          throw err;
         }
-        job.apiReqs += chunk.length; cp.apiReqs = job.apiReqs;
-        added += res.added || 0; skipped += res.skipped || 0; failed += res.failed || 0;
-        const filledPairs = [];
-        if (Array.isArray(res.results)) {
-          allResults.push(...res.results);
-          res.results.forEach(r => {
-            if (r.status === 'added') {
-              const target = listById.get(String(r.listId));
-              if (target) {
-                target.senders = target.senders || [];
-                if (!target.senders.some(s => s.email === r.sender)) target.senders.push({ id: null, email: r.sender, domain: r.domain });
-                target.sendersLoaded = true;
-                target.addedSendersAmount = Math.max(target.addedSendersAmount || 0, target.senders.length);
-                filledPairs.push([String(r.listId), target.addedSendersAmount]);
-              } else {
-                filledPairs.push([String(r.listId), 1]);
-              }
-            } else if (r.status === 'failed' && r.error) {
-              cp.lastErrors = (cp.lastErrors || []).concat([`${r.sender}: ${r.error}`]).slice(-5);
+      }
+
+      const actualReqs = (res && res.apiReqsMade != null) ? res.apiReqsMade : chunk.length;
+      adjustVercelRpmStamp(paced, actualReqs);
+      job.apiReqs += actualReqs; cp.apiReqs = job.apiReqs;
+
+      const retryKeys = new Set();
+      const sentKeys = new Set(chunk.map(t => `${t.splitId}::${t.key}`));
+      const filledPairs = [];
+      let chunkDone = 0;
+      if (Array.isArray(res && res.results)) {
+        res.results.forEach(r => {
+          const k = `${r.listId}::${r.key}`;
+          if (r.status === 'rate_limited') {
+            retryKeys.add(k);
+            return;
+          }
+          chunkDone++;
+          allResults.push(r);
+          if (r.status === 'added') {
+            added++;
+            const target = listById.get(String(r.listId));
+            if (target) {
+              target.senders = target.senders || [];
+              if (!target.senders.some(s => s.email === r.sender)) target.senders.push({ id: null, email: r.sender, domain: r.domain });
+              target.sendersLoaded = true;
+              target.addedSendersAmount = Math.max(target.addedSendersAmount || 0, target.senders.length);
+              filledPairs.push([String(r.listId), target.addedSendersAmount]);
+            } else {
+              filledPairs.push([String(r.listId), 1]);
             }
-          });
-        }
-        if (filledPairs.length) markRecentSplits(filledPairs);
-        const doneKeys = new Set(chunk.map(t => `${t.splitId}::${t.key}`));
-        cp.remainingTasks = (cp.remainingTasks || []).filter(t => !doneKeys.has(`${t.splitId}::${t.key}`));
-        job.completed += chunk.length; job.added = added; job.skipped = skipped; job.failed = failed;
-        cp.completed = job.completed; cp.added = added; cp.skipped = skipped; cp.failed = failed;
-        const sec = Math.max(1, (Date.now() - t0) / 1000);
-        job.etaSec = job.completed > 0 ? Math.ceil(((cp.total - job.completed) * sec) / job.completed) : 0;
-        state.overview = rebuildClientOverview(lists);
-        state.lastFetchedAt = Date.now(); saveOverviewCache(state.overview);
-        saveVercelCp(cp);
-        scheduleRender();
-      });
+          } else if (r.status === 'skipped') {
+            skipped++;
+          } else if (r.status === 'failed') {
+            failed++;
+            if (r.error) cp.lastErrors = (cp.lastErrors || []).concat([`${r.sender}: ${r.error}`]).slice(-5);
+          }
+        });
+      }
+      if (filledPairs.length) markRecentSplits(filledPairs);
+
+      // Keep any rate-limited items at the very front of queue in exact ascending order
+      const remainingFromChunk = chunk.filter(t => retryKeys.has(`${t.splitId}::${t.key}`));
+      const tail = queue.slice(chunk.length);
+      queue = remainingFromChunk.concat(tail);
+      cp.remainingTasks = [...queue];
+
+      job.completed += chunkDone; job.added = added; job.skipped = skipped; job.failed = failed;
+      cp.completed = job.completed; cp.added = added; cp.skipped = skipped; cp.failed = failed;
+      const sec = Math.max(1, (Date.now() - t0) / 1000);
+      job.etaSec = job.completed > 0 ? Math.ceil(((cp.total - job.completed) * sec) / job.completed) : 0;
+      state.overview = rebuildClientOverview(lists);
+      state.lastFetchedAt = Date.now(); scheduleSaveOverviewCache(state.overview);
+      saveVercelCp(cp);
+      updateLiveJobUi();
+
+      if (res && res.rateLimited && queue.length && !state.vercelCancel) {
+        const wSec = Math.min(62, Math.max(8, Number(res.retryAfterSec) || 60));
+        padRpmCooldown(wSec);
+        job.paused = true; job.nextWaveSec = wSec;
+        job.phase = `Warmy rate limit reached — resuming cleanly in ${wSec}s…`;
+        updateLiveJobUi();
+        await sleepWhileActive(wSec * 1000);
+        job.paused = false; job.nextWaveSec = 0;
+      }
     }
+    if (state.vercelCancel) throw new Error('Stopped by user.');
     clearVercelCp();
+    flushOverviewCache();
     job.status = 'done';
+    scheduleRender();
     return { status: 'done', elapsedMs: Date.now() - t0, result: { added, skipped, failed, results: allResults, lastErrors: cp.lastErrors || [] }, overview: state.overview };
   } catch (err) {
     clearVercelCp();
@@ -2051,8 +2246,8 @@ async function vercelDownloadSeeds(splitIds, domains, format, forceRefresh) {
     const rawTargets = splitIds.length ? [...new Set(splitIds.map(String))] : cachedLists.map(l => String(l.id));
     const targetIds = rawTargets.sort((a, b) => (+a || 0) - (+b || 0));
     if (!targetIds.length) throw new Error('No seed lists found. Click Sync Now first.');
-    let seedStore = {};
-    try { seedStore = JSON.parse(localStorage.getItem('w_seed_cache_v1') || '{}') || {}; } catch (e) {}
+    let seedStore = await idbGetSeedCache();
+    if (!seedStore || typeof seedStore !== 'object') seedStore = {};
     const receiversByList = {};
     const needIds = [];
     targetIds.forEach(lid => {
@@ -2086,14 +2281,12 @@ async function vercelDownloadSeeds(splitIds, domains, format, forceRefresh) {
         const sec = Math.max(1, (Date.now() - t0) / 1000);
         const doneFresh = Math.max(1, job.completed - (targetIds.length - needIds.length));
         job.etaSec = Math.ceil(((needIds.length - doneFresh) * sec) / doneFresh);
-        scheduleRender();
+        updateLiveJobUi();
       });
     }
-    try {
-      const keys = Object.keys(seedStore);
-      if (keys.length > 200) keys.slice(0, keys.length - 200).forEach(k => delete seedStore[k]);
-      localStorage.setItem('w_seed_cache_v1', JSON.stringify(seedStore));
-    } catch (e) {}
+    const keys = Object.keys(seedStore);
+    if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(k => delete seedStore[k]);
+    idbSetSeedCache(seedStore);
 
     const domFilter = domains.length ? new Set(domains.map(d => d.toLowerCase())) : null;
     const fmt = (format || 'zip').toLowerCase();
@@ -2188,15 +2381,15 @@ async function pollLocalJob(jid, elapsedAlreadyMs = 0) {
           lastSig = sig;
           state.overview = job.overview;
           state.lastFetchedAt = Date.now();
-          saveOverviewCache(job.overview);
+          scheduleSaveOverviewCache(job.overview);
         }
         if (job.overview.history) state.history = job.overview.history;
       }
-      scheduleRender();
-      if (job.status === 'done') { ok = true; return job; }
-      if (job.status === 'cancelled') { ok = true; return job; }
-      if (job.status === 'error') throw new Error(job.error || 'Operation failed');
-      await sleep(220);
+      updateLiveJobUi();
+      if (job.status === 'done') { flushOverviewCache(); ok = true; scheduleRender(); return job; }
+      if (job.status === 'cancelled') { flushOverviewCache(); ok = true; scheduleRender(); return job; }
+      if (job.status === 'error') { flushOverviewCache(); throw new Error(job.error || 'Operation failed'); }
+      await sleep(300);
     }
   } finally {
     stopTimer(ok);
@@ -2536,8 +2729,7 @@ $('slDeleteAllBtn').onclick = () => {
 
 // Add Sender modal
 function syncAsModalBuilder() {
-  const def = Math.min(500, Math.max(1, parseInt($('asRepeat') && $('asRepeat').value, 10) || 1));
-  const groups = parseDomainGroups($('asDomains').value, $('defaultPrefix').value, def);
+  const groups = parseDomainGroups($('asDomains').value, $('defaultPrefix').value, 1);
   const total = groups.reduce((s, g) => s + g.count, 0);
   renderRepeatRows($('asRepeatRows'), $('asRepeatTotalLbl'), groups, total);
 }
@@ -2556,7 +2748,7 @@ document.querySelectorAll('[data-as-rep]').forEach(btn => {
   btn.onclick = () => {
     const n = Math.min(500, Math.max(1, parseInt(btn.dataset.asRep, 10) || 1));
     if ($('asRepeat')) $('asRepeat').value = String(n);
-    const groups = parseDomainGroups($('asDomains').value, $('defaultPrefix').value, n);
+    const groups = parseDomainGroups($('asDomains').value, $('defaultPrefix').value, 1);
     if (groups.length) {
       groups.forEach(g => { g.count = n; });
       rewriteBoxFromGroups($('asDomains'), groups, syncAsModalBuilder);
@@ -2565,7 +2757,7 @@ document.querySelectorAll('[data-as-rep]').forEach(btn => {
     }
   };
 });
-$('asDomains').oninput = $('asRepeat').oninput = syncAsModalBuilder;
+$('asDomains').oninput = syncAsModalBuilder;
 $('closeAddSenderBtn').onclick = $('cancelAddSenderBtn').onclick = () => { $('addSenderModal').hidden = true; };
 $('addSenderForm').onsubmit = async e => {
   e.preventDefault();
@@ -2573,8 +2765,7 @@ $('addSenderForm').onsubmit = async e => {
   const subBtn = $('addSenderForm').querySelector('button[type="submit"]');
   if (subBtn) subBtn.disabled = true;
   const target = $('asTargetSplit').value;
-  const asRep = Math.min(500, Math.max(1, parseInt($('asRepeat') && $('asRepeat').value, 10) || 1));
-  const asEntries = parseDomainsSeq($('asDomains').value, $('defaultPrefix').value, asRep);
+  const asEntries = parseDomainsSeq($('asDomains').value, $('defaultPrefix').value, 1);
   const asText = asEntries.length ? asEntries.map(x => x.sender).join('\n') : $('asDomains').value;
   $('asMsg').innerHTML = '<div style="font-size:12px;color:var(--mute)">Adding to Warmy…</div>';
   try {
@@ -2648,7 +2839,7 @@ function rewriteBoxFromGroups(boxEl, groups, onSync) {
   if (onSync) onSync();
 }
 function rewriteAddBoxFromGroups(groups) {
-  rewriteBoxFromGroups($('addDomainsBox'), groups, () => scheduleRender());
+  rewriteBoxFromGroups($('addDomainsBox'), groups, renderAddQueueOnly);
 }
 function renderRepeatRows(rowsEl, totalLblEl, groups, totalCount) {
   if (!rowsEl) return;
@@ -2745,18 +2936,20 @@ function getFilteredFreeSlotCount() {
   });
   return free;
 }
+function applyRepeatCountToAll(n) {
+  const cnt = Math.min(500, Math.max(1, parseInt(n, 10) || 1));
+  if ($('addDefaultRepeat')) $('addDefaultRepeat').value = String(cnt);
+  const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, 1);
+  if (groups.length) {
+    groups.forEach(g => { g.count = cnt; });
+    rewriteAddBoxFromGroups(groups);
+  }
+}
+if ($('applyRepAllBtn')) {
+  $('applyRepAllBtn').onclick = () => applyRepeatCountToAll($('addDefaultRepeat') && $('addDefaultRepeat').value);
+}
 document.querySelectorAll('[data-rep-preset]').forEach(btn => {
-  btn.onclick = () => {
-    const n = Math.min(500, Math.max(1, parseInt(btn.dataset.repPreset, 10) || 1));
-    $('addDefaultRepeat').value = String(n);
-    const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, n);
-    if (groups.length) {
-      groups.forEach(g => { g.count = n; });
-      rewriteAddBoxFromGroups(groups);
-    } else {
-      scheduleRender();
-    }
-  };
+  btn.onclick = () => applyRepeatCountToAll(btn.dataset.repPreset);
 });
 $('spreadEvenlyBtn').onclick = () => {
   const groups = parseDomainGroups($('addDomainsBox').value, $('defaultPrefix').value, 1);
@@ -2775,7 +2968,7 @@ $('clearAddBoxBtn').onclick = () => {
   if ($('bdQuickDom')) $('bdQuickDom').value = '';
   if ($('bdQuickCnt')) $('bdQuickCnt').value = '1';
   $('addDomainsResult').innerHTML = '';
-  scheduleRender();
+  renderAddQueueOnly();
 };
 bindRepeatBuilder({
   boxEl: $('addDomainsBox'),
@@ -2783,8 +2976,8 @@ bindRepeatBuilder({
   quickDomEl: $('bdQuickDom'),
   quickCntEl: $('bdQuickCnt'),
   quickAddBtn: $('bdQuickAddBtn'),
-  getDefRep: getAddDefRepeat,
-  onSync: () => scheduleRender()
+  getDefRep: () => 1,
+  onSync: renderAddQueueOnly
 });
 bindRepeatBuilder({
   boxEl: $('asDomains'),
@@ -2792,24 +2985,29 @@ bindRepeatBuilder({
   quickDomEl: $('asQuickDom'),
   quickCntEl: $('asQuickCnt'),
   quickAddBtn: $('asQuickAddBtn'),
-  getDefRep: () => Math.min(500, Math.max(1, parseInt($('asRepeat') && $('asRepeat').value, 10) || 1)),
+  getDefRep: () => 1,
   onSync: syncAsModalBuilder
 });
 
 $('checkEmptyBtn').onclick = () => syncSplits([]);
-$('addDomainsBox').oninput = $('defaultPrefix').oninput = $('addDefaultRepeat').oninput = $('addTargetSplit').onchange = $('addProvFilter').onchange = $('addTierFilter').onchange = $('addDevFilter').onchange = () => scheduleRender(90);
+let _addDebTimer = 0;
+function scheduleAddPreview() {
+  clearTimeout(_addDebTimer);
+  _addDebTimer = setTimeout(renderAddQueueOnly, 60);
+}
+$('addDomainsBox').oninput = $('defaultPrefix').oninput = $('addTargetSplit').onchange = $('addProvFilter').onchange = $('addTierFilter').onchange = $('addDevFilter').onchange = scheduleAddPreview;
 $('importCsvBtn').onclick = () => $('importCsvFile').click();
 $('importCsvFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const txt = await f.text();
   $('addDomainsBox').value = ($('addDomainsBox').value ? $('addDomainsBox').value.trim() + '\n' : '') + txt.trim();
   e.target.value = '';
-  scheduleRender();
+  renderAddQueueOnly();
 };
 $('submitAddDomainsBtn').onclick = async () => {
   if (state.activeJob && state.activeJob.status === 'running') return;
   const target = $('addTargetSplit').value;
-  const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value, getAddDefRepeat());
+  const entries = parseDomainsSeq($('addDomainsBox').value, $('defaultPrefix').value, 1);
   if (!entries.length) return;
   $('submitAddDomainsBtn').disabled = true;
   const domText = entries.map(e => e.sender).join('\n');
