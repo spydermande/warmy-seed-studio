@@ -78,10 +78,11 @@ function authHeaders(cfg, hasBody) {
   return h;
 }
 
-async function warmyRequest(cfg, method, path, body, logs) {
+async function warmyRequest(cfg, method, path, body, logs, opts = {}) {
   if (!cfg.apiKey) throw new Error('API key is not configured.');
   const url = path.startsWith('http') ? path : cfg.baseUrl + (path.startsWith('/') ? path : '/' + path);
   for (let attempt = 0; attempt < 4; attempt++) {
+    if (opts.reqCounter) opts.reqCounter.count++;
     const res = await fetch(url, { method, headers: authHeaders(cfg, body != null), body: body != null ? body : undefined });
     const buf = new Uint8Array(await res.arrayBuffer());
     const ct = res.headers.get('content-type') || '';
@@ -92,11 +93,14 @@ async function warmyRequest(cfg, method, path, body, logs) {
       let wait = +res.headers.get('retry-after');
       if (!wait && text) { try { wait = +JSON.parse(text).retry_after; } catch {} }
       const waitSec = wait || 60;
-      if (waitSec <= 10 && attempt < 2) {
+      if (!opts.no429Sleep && waitSec <= 10 && attempt < 2) {
         await sleep(waitSec * 1000);
         continue;
       }
-      throw new Error(`HTTP 429: Warmy rate limit hit (wait ${waitSec}s)`);
+      const err429 = new Error(`HTTP 429: Warmy rate limit hit (wait ${waitSec}s)`);
+      err429.is429 = true;
+      err429.retryAfterSec = waitSec;
+      throw err429;
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(text || ct).slice(0, 180)}`);
     return { status: res.status, buf, text, ct };
@@ -149,13 +153,13 @@ function matchesSplitFilter(l, fProv, fTier, fDev) {
   return true;
 }
 
-async function warmyWriteWithFallback(cfg, preferred, path, body, logs) {
+async function warmyWriteWithFallback(cfg, preferred, path, body, logs, opts = {}) {
   const m = String(preferred || 'PUT').toUpperCase();
   try {
-    return await warmyRequest(cfg, m, path, body, logs);
+    return await warmyRequest(cfg, m, path, body, logs, opts);
   } catch (e) {
     if ((/HTTP 40[45]/.test(e.message)) && (m === 'PUT' || m === 'PATCH')) {
-      return await warmyRequest(cfg, m === 'PUT' ? 'PATCH' : 'PUT', path, body, logs);
+      return await warmyRequest(cfg, m === 'PUT' ? 'PATCH' : 'PUT', path, body, logs, opts);
     }
     throw e;
   }
@@ -408,7 +412,7 @@ export default async function handler(req, res) {
       : {};
     const cfg = buildConfig(req, body);
 
-    if (route === '/health') return res.status(200).json({ ok: true, runtime: 'vercel-serverless', version: '1.1.1' });
+    if (route === '/health') return res.status(200).json({ ok: true, runtime: 'vercel-serverless', version: '1.2.0' });
     if (route === '/rate-limit-status') return res.status(200).json({ used: 0, limit: cfg.rpmLimit || 50, free: cfg.rpmLimit || 50, queued: 0, paused: false, nextQueueSec: 0 });
     if (route === '/history') return res.status(200).json({ activities: [], batches: [] });
     if (route === '/processes/active') return res.status(200).json({ active: [], rateLimit: { used: 0, limit: cfg.rpmLimit || 50, free: cfg.rpmLimit || 50 }, history: { activities: [], batches: [] } });
@@ -524,16 +528,23 @@ export default async function handler(req, res) {
 
       const isBatch = cfg.addBody.includes('{items}');
       const listMap = new Map(baseLists.map(l => [l.id, l]));
+      const reqCounter = { count: 0 };
+      const reqOpts = { reqCounter, no429Sleep: !!(assignments && assignments.length) };
+      let rateLimitedSec = 0;
 
       const addChunk = async (lid, chunk) => {
+        if (rateLimitedSec > 0) {
+          chunk.forEach(e => { statuses[`${lid}::${e.key}`] = 'rate_limited'; errors[`${lid}::${e.key}`] = `Warmy rate limit (${rateLimitedSec}s)`; });
+          return;
+        }
         try {
           if (!isBatch) {
             const e = chunk[0];
             const v = { splitId: lid, domain: e.domain, sender: e.sender };
-            await warmyWriteWithFallback(cfg, cfg.addMethod, fill(cfg.addPath, v), fill(cfg.addBody, v), logs);
+            await warmyWriteWithFallback(cfg, cfg.addMethod, fill(cfg.addPath, v), fill(cfg.addBody, v), logs, reqOpts);
           } else {
             const payload = JSON.stringify(chunk.map(e => ({ email: e.sender, _destroy: false })));
-            await warmyWriteWithFallback(cfg, cfg.addMethod, fill(cfg.addPath, { splitId: lid }), fill(cfg.addBody, { splitId: lid, items: payload }), logs);
+            await warmyWriteWithFallback(cfg, cfg.addMethod, fill(cfg.addPath, { splitId: lid }), fill(cfg.addBody, { splitId: lid, items: payload }), logs, reqOpts);
           }
           chunk.forEach(e => { statuses[`${lid}::${e.key}`] = 'added'; });
           const target = listMap.get(lid);
@@ -546,6 +557,14 @@ export default async function handler(req, res) {
             target.addedSendersAmount = target.senders.length;
           }
         } catch (err) {
+          if (err.is429 || /HTTP 429/i.test(err.message)) {
+            rateLimitedSec = Math.max(rateLimitedSec, err.retryAfterSec || 60);
+            chunk.forEach(e => {
+              statuses[`${lid}::${e.key}`] = 'rate_limited';
+              errors[`${lid}::${e.key}`] = err.message;
+            });
+            return;
+          }
           if (chunk.length > 1) {
             const mid = Math.ceil(chunk.length / 2);
             await addChunk(lid, chunk.slice(0, mid));
@@ -557,13 +576,15 @@ export default async function handler(req, res) {
         }
       };
 
-      await mapPool(tasks, cfg.concurrency, t => addChunk(t.lid, t.chunk));
+      const poolLimit = (assignments && assignments.length) ? Math.min(4, Math.max(1, cfg.concurrency || 4)) : cfg.concurrency;
+      await mapPool(tasks, poolLimit, t => addChunk(t.lid, t.chunk));
+      const entryByKey = new Map(entries.map(x => [x.key, x]));
       const results = [];
       Object.keys(statuses).forEach(k => {
         const sep = k.indexOf('::');
         const lid = sep >= 0 ? k.slice(0, sep) : '';
         const ek = sep >= 0 ? k.slice(sep + 2) : k;
-        const entry = entries.find(x => x.key === ek);
+        const entry = entryByKey.get(ek);
         if (entry) results.push({ listId: lid, domain: entry.domain, key: entry.key, sender: entry.sender, status: statuses[k], error: errors[k] || '' });
       });
       const overview = (!body.lightweight && baseLists.length) ? buildOverviewPayload(baseLists, logs, cfg) : null;
@@ -572,6 +593,9 @@ export default async function handler(req, res) {
         added: results.filter(r => r.status === 'added').length,
         skipped: results.filter(r => r.status === 'skipped').length,
         failed: results.filter(r => r.status === 'failed').length,
+        rateLimited: rateLimitedSec > 0,
+        retryAfterSec: rateLimitedSec,
+        apiReqsMade: reqCounter.count,
         invalid, results, overview, logs
       };
       return res.status(200).json(route === '/jobs/add' ? { status: 'done', result: outPayload, overview, elapsedMs, logs } : outPayload);
